@@ -81,7 +81,7 @@ function fixedGrammarReply(question: string): string | null {
   if (n.length > 70) return null;
   const asksDef = /(ايه|اي|يعني|اشرح|شرح|بتعمل|عمل|حكم|امتي|متي|تعريف|اخواتها|اخوات)/.test(n);
   if (!asksDef) return null;
-  if (/\bكان\b/.test(n) && /اخوات/.test(n) && !/ان واخوات/.test(n)) return KANA_TEXT;
+  if (/(^|\s)كان(\s|$)/.test(n) && /اخوات/.test(n) && !/ان واخوات/.test(n)) return KANA_TEXT;
   if (/ممنوع من الصرف|الممنوع من الصرف/.test(n)) return MAMNU_TEXT;
   return null;
 }
