@@ -15,6 +15,7 @@ export default function Home() {
   const router = useRouter();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   
   // حالة البحث
   const [searchQuery, setSearchQuery] = useState('');
@@ -26,14 +27,32 @@ export default function Home() {
   useEffect(() => {
     async function loadData() {
       try {
+        const problems: string[] = [];
         const { data, error } = await supabase.from('items').select(ITEM_SELECT).eq('status', 'approved').order('created_at', { ascending: false }).limit(200);
-        if (!error && data) setItems(data.map(flat));
-        const { data: o } = await supabase.from('orgs').select('id,parent_id,kind,name_ar,path,sort').like('path', `${ROOT_PATH}/%`);
-        setOrgs(treeSort(o || []));
-        const { data: sd } = await supabase.rpc('site_stats');
-        if (sd) setSt(sd);
+        if (error) {
+          console.error('Failed to load repository items:', error);
+          problems.push('المواد العلمية');
+        } else {
+          setItems((data || []).map(flat));
+        }
+        const { data: o, error: orgError } = await supabase.from('orgs').select('id,parent_id,kind,name_ar,path,sort').like('path', `${ROOT_PATH}/%`);
+        if (orgError) {
+          console.error('Failed to load repository departments:', orgError);
+          problems.push('الأقسام والتخصصات');
+        } else {
+          setOrgs(treeSort(o || []));
+        }
+        const { data: sd, error: statsError } = await supabase.rpc('site_stats');
+        if (statsError) {
+          console.error('Failed to load repository stats:', statsError);
+          problems.push('الإحصاءات');
+        } else if (sd) {
+          setSt(sd);
+        }
+        setLoadError(problems.length ? `تعذر تحميل ${problems.join(' و ')} من قاعدة البيانات. بيانات المستودع لم تُحذف؛ حاول تحديث الصفحة بعد قليل.` : '');
       } catch (err) {
-        console.error(err);
+        console.error('Unexpected repository loading error:', err);
+        setLoadError('حدث خطأ أثناء الاتصال بالمستودع. لم يتم حذف المواد؛ أعد المحاولة بعد قليل.');
       } finally {
         setLoading(false);
       }
@@ -110,7 +129,7 @@ export default function Home() {
         <div className="bg-white rounded-2xl shadow-xl border border-gray-100 grid grid-cols-2 md:grid-cols-4 divide-x divide-x-reverse divide-gray-100 text-center">
           {stats.map(([n, l], i) => (
             <div key={i} className={`py-5 ${i > 1 ? 'border-t md:border-t-0 border-gray-100' : ''}`}>
-              <span className="block text-3xl font-bold text-[#1B4D3E] font-serif">{loading ? '…' : Number(n).toLocaleString('ar-EG')}</span>
+              <span className="block text-3xl font-bold text-[#1B4D3E] font-serif">{loading ? '…' : loadError ? '—' : Number(n).toLocaleString('ar-EG')}</span>
               <span className="text-sm text-gray-500 font-bold">{l}</span>
             </div>
           ))}
@@ -158,6 +177,13 @@ export default function Home() {
       </section>
 
       <section className="max-w-6xl mx-auto px-4 pt-14">
+        {loadError && (
+          <div role="alert" className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900">
+            <p className="font-bold">تعذر تحميل بعض بيانات المستودع</p>
+            <p className="mt-1 text-sm">{loadError}</p>
+            <button type="button" onClick={() => window.location.reload()} className="mt-3 rounded-lg bg-[#1B4D3E] px-4 py-2 text-sm font-bold text-white">إعادة المحاولة</button>
+          </div>
+        )}
         <div className="flex items-end justify-between mb-6">
           <h2 className="text-2xl md:text-3xl font-bold text-[#1B4D3E] font-serif">أحدث الإضافات</h2>
           <Link href="/search" className="text-sm font-bold text-[#1B4D3E] hover:underline py-2">عرض الكل</Link>
@@ -165,7 +191,7 @@ export default function Home() {
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
           {latestItems.map(item => <ItemCard key={item.id} item={item} />)}
         </div>
-        {!loading && latestItems.length === 0 && <p className="text-center text-gray-500 py-4">لا توجد مواد مضافة.</p>}
+        {!loading && !loadError && latestItems.length === 0 && <p className="text-center text-gray-500 py-4">لا توجد مواد مضافة.</p>}
       </section>
 
       <section className="max-w-6xl mx-auto px-4 pt-14">
