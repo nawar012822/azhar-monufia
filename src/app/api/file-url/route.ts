@@ -31,12 +31,12 @@ export async function POST(req: Request) {
   if (!key || key.length > 300 || key.includes('..')) return NextResponse.json({ error: 'bad request' }, { status: 400 });
 
   const authorization = req.headers.get('authorization');
-  const bearer = authorization?.match(/^Bearer\\s+(\\S+)$/i);
+  const bearer = authorization?.match(/^Bearer\s+(\S+)$/i);
   if (authorization && !bearer) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
 
   const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
     db: { schema: 'repo' },
-    global: { headers: bearer ? { Authorization: `Bearer ${bearer[1]}` } : {} },
+    global: { headers: bearer ? { Authorization: 'Bearer ' + bearer[1] } : {} },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
 
