@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 // This endpoint is deliberately public-only: only approved items with access='open' are served.
 export async function GET(_req: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
-  if (!/^\\d+$/.test(params.id)) return new NextResponse('Not found', { status: 404 });
+  if (!/^\d+$/.test(params.id)) return new NextResponse('Not found', { status: 404 });
 
   const sb = serverClient();
 
@@ -35,7 +35,9 @@ export async function GET(_req: Request, props: { params: Promise<{ id: string }
     if (r2Configured()) url = presignR2Get(file.file_key, { expires: 300 });
   } else if (file.bucket === 'books') {
     // Legacy public bucket: this branch is reached only for approved, open items.
-    url = `${process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://dbsklaimaaytqnzolsbw.supabase.co'}/storage/v1/object/public/books/${file.file_key.split('/').map(encodeURIComponent).join('/')}`;
+    url = (process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://dbsklaimaaytqnzolsbw.supabase.co')
+      + '/storage/v1/object/public/books/'
+      + file.file_key.split('/').map(encodeURIComponent).join('/');
   } else {
     const { data } = await sb.storage.from(file.bucket).createSignedUrl(file.file_key, 300);
     url = data?.signedUrl || null;
