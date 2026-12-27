@@ -23,6 +23,9 @@ export function presignR2Get(key: string, opts: { expires?: number; downloadName
     'X-Amz-Expires': String(opts.expires ?? 300),
     'X-Amz-SignedHeaders': 'host',
   };
+  // Optional Cloudflare temporary R2 credentials (preview/test only); absent in production.
+  const sessionToken = process.env.R2_SESSION_TOKEN;
+  if (sessionToken) q['X-Amz-Security-Token'] = sessionToken;
   if (opts.downloadName) q['response-content-disposition'] = `attachment; filename*=UTF-8''${enc(opts.downloadName)}`;
   q['response-content-type'] = 'application/pdf';
   const qs = Object.keys(q).sort().map(k => `${enc(k)}=${enc(q[k])}`).join('&');
