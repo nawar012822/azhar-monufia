@@ -18,22 +18,72 @@ function limited(ip: string) {
   return arr.length > MAX_PER_WINDOW;
 }
 
-// Returns a short-lived link to a file kept in Cloudflare R2, only if the database
-// rules (row-level security) let this caller see the file row. Same rules as before:
-// open files for everyone, restricted files for signed-in users.
+// Issue a short-lived R2 URL only after checking the item's own visibility rules.
+// The item_files query remains protected by RLS; the explicit item check is defense in depth.
 export async function POST(req: Request) {
   const ip = (req.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim();
   if (limited(ip)) return NextResponse.json({ error: 'too many requests' }, { status: 429 });
   if (!r2Configured()) return NextResponse.json({ error: 'storage not configured' }, { status: 503 });
-  let body: any; try { body = await req.json(); } catch { return NextResponse.json({ error: 'bad request' }, { status: 400 }); }
+
+  let body: any;
+  try { body = await req.json(); } catch { return NextResponse.json({ error: 'bad request' }, { status: 400 }); }
   const key = typeof body?.file_key === 'string' ? body.file_key : '';
   if (!key || key.length > 300 || key.includes('..')) return NextResponse.json({ error: 'bad request' }, { status: 400 });
-  const auth = req.headers.get('authorization') || '';
+
+  const authorization = req.headers.get('authorization');
+  const bearer = authorization?.match(/^Bearer\\s+(\\S+)$/i);
+  if (authorization && !bearer) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+
   const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
-    db: { schema: 'repo' }, global: { headers: auth ? { Authorization: auth } : {} }, auth: { persistSession: false },
+    db: { schema: 'repo' },
+    global: { headers: bearer ? { Authorization: `Bearer ${bearer[1]}` } : {} },
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
-  const { data, error } = await sb.from('item_files').select('file_key,bucket').eq('file_key', key).eq('bucket', 'r2').maybeSingle();
-  if (error || !data) return NextResponse.json({ error: 'not found' }, { status: 404 });
+
+  // Validate the supplied token with Supabase Auth instead of trusting a caller-provided header.
+  let userId: string | null = null;
+  if (bearer) {
+    const { data: authData, error: authError } = await sb.auth.getUser(bearer[1]);
+    if (authError || !authData.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+    userId = authData.user.id;
+  }
+
+  // RLS on item_files is the authoritative gate for public, restricted, owner and moderator access.
+  const { data: file, error: fileError } = await sb
+    .from('item_files')
+    .select('item_id,file_key,bucket')
+    .eq('file_key', key)
+    .eq('bucket', 'r2')
+    .maybeSingle();
+  if (fileError || !file) return NextResponse.json({ error: 'not found' }, { status: 404 });
+
+  const { data: item, error: itemError } = await sb
+    .from('items')
+    .select('id,status,access,submitted_by,org_id')
+    .eq('id', file.item_id)
+    .maybeSingle();
+  if (itemError || !item) return NextResponse.json({ error: 'not found' }, { status: 404 });
+
+  const publiclyReadable = item.status === 'approved' && item.access === 'open';
+  const signedInRestricted = item.status === 'approved' && item.access === 'restricted' && !!userId;
+  const isOwner = !!userId && item.submitted_by === userId;
+
+  // Preserve the existing RLS model: owners and scoped moderators may preview their own
+  // pending/metadata-only records; other users may only access approved open/restricted items.
+  let isModerator = false;
+  if (!publiclyReadable && !signedInRestricted && !isOwner && userId) {
+    const { data: role, error: roleError } = await sb.rpc('has_role', {
+      p_org: item.org_id,
+      p_min: 'moderator',
+    });
+    if (roleError) return NextResponse.json({ error: 'not authorized' }, { status: 403 });
+    isModerator = role === true;
+  }
+
+  if (!publiclyReadable && !signedInRestricted && !isOwner && !isModerator) {
+    return NextResponse.json({ error: 'not found' }, { status: 404 });
+  }
+
   const name = typeof body?.name === 'string' && body.download ? body.name.slice(0, 120) : undefined;
   return NextResponse.json({ url: presignR2Get(key, { expires: 300, downloadName: name }) });
 }
