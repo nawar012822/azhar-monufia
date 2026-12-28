@@ -292,10 +292,6 @@ export default function DashboardPage() {
           <ContentManagerPanel access={access} roles={contentRoles} orgs={orgs} />
         )}
 
-        {tab === 'content' && canManageContent && (
-          <ContentManagerPanel access={access} roles={contentRoles} orgs={orgs} />
-        )}
-
         {tab === 'quality' && canAdmin && (
           <div className="space-y-5">
             <div className="bg-[#F7F1E5] border border-[#E6DDC9] rounded-2xl p-4 text-sm text-[#5D533F] leading-7">
