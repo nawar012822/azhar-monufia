@@ -17,7 +17,6 @@ const SECTION_LABEL: Record<string, string> = {
   news: 'الأخبار',
   resources: 'الموارد العلمية',
   dictionary: 'قاموس المصطلحات',
-  research_tools: 'أدوات الباحث',
 };
 const SECTION_ROLE_LABEL: Record<string, string> = {
   editor: 'محرر',
