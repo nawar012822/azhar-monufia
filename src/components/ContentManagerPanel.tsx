@@ -45,6 +45,14 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
     return orgs.filter(o => paths.some(path => o.path === path || o.path.startsWith(path + '/')));
   }, [access.isSuper, orgs, sectionRoles]);
 
+  const visibleScopeIds = useMemo(() => {
+    const selected = orgs.find(o => o.id === Number(scope));
+    if (!selected) return [];
+    return sectionScopes
+      .filter(o => o.path === selected.path || o.path.startsWith(selected.path + '/'))
+      .map(o => o.id);
+  }, [orgs, scope, sectionScopes]);
+
   const roleForScope = useMemo(() => {
     if (access.isSuper) return 'manager';
     const target = orgs.find(o => o.id === Number(scope));
@@ -71,18 +79,19 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
   }, [access.isSuper, scope, sectionScopes]);
 
   const load = async () => {
-    if (!scope || !section) { setEntries([]); return; }
+    if (!scope || !section || visibleScopeIds.length === 0) { setEntries([]); return; }
     setLoading(true);
     const { data, error } = await supabase.from('section_content')
       .select('id,section_key,org_id,title,summary,category,source_name,source_url,language,featured,entry_data,status,published_at,created_by,updated_at')
       .eq('section_key', section)
+      .in('org_id', visibleScopeIds)
       .order('updated_at', { ascending: false })
       .limit(200);
     if (error) setMessage({ text: 'تعذر تحميل المحتوى: ' + error.message, ok: false });
     else setEntries((data || []) as Entry[]);
     setLoading(false);
   };
-  useEffect(() => { void load(); }, [section, scope]);
+  useEffect(() => { void load(); }, [section, scope, visibleScopeIds.join(',')]);
 
   const setField = (key: keyof Form, value: string | boolean) => setForm(current => ({ ...current, [key]: value }));
 
@@ -224,12 +233,14 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
             <label className="block text-sm font-bold text-gray-700">ملاحظة<input value={form.extra} onChange={e=>setField('extra',e.target.value)} className="mt-1 w-full border rounded-xl p-3 font-normal"/></label>
           </div>}
           {section === 'news' && <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={form.featured} onChange={e=>setField('featured',e.target.checked)}/> خبر مختار</label>}
-          {canPublish && <label className="block text-sm font-bold text-gray-700">حالة المحتوى
+          <label className="block text-sm font-bold text-gray-700">حالة المحتوى
             <select value={form.status} onChange={e=>setField('status',e.target.value)} className="mt-1 w-full border rounded-xl p-3 bg-white font-normal">
-              <option value="draft">مسودة</option><option value="review">مراجعة</option><option value="published">منشور</option><option value="archived">مؤرشف</option>
+              <option value="draft">مسودة</option>
+              <option value="review">إرسال للمراجعة</option>
+              {canPublish && <><option value="published">منشور</option><option value="archived">مؤرشف</option></>}
             </select>
-          </label>}
-          {!canPublish && <p className="text-xs text-gray-500">سيتم حفظ هذا المحتوى كمسودة، ولا يظهر للزوار حتى يعتمده مسؤول النشر.</p>}
+          </label>
+          {!canPublish && <p className="text-xs text-gray-500">يمكنك حفظ مسودة أو إرسالها للمراجعة. النشر النهائي متاح لمسؤول النشر فقط.</p>}
           <div className="flex gap-2">
             <button type="button" disabled={saving} onClick={save} className="bg-[#1B4D3E] text-white rounded-xl px-6 py-3 font-bold flex items-center gap-2 disabled:opacity-50"><Save className="w-4 h-4"/>{saving ? 'جارٍ الحفظ...' : 'حفظ'}</button>
             <button type="button" onClick={()=>setShowForm(false)} className="border rounded-xl px-5 py-3 font-bold">إلغاء</button>
