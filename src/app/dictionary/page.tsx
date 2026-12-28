@@ -1,18 +1,36 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, BookA, ExternalLink, Search } from 'lucide-react';
 import { DICTIONARY, DICTIONARY_CATEGORIES } from '@/lib/content/dictionary';
+import { supabase } from '@/lib/supabase';
 
 export default function DictionaryPage() {
   const [query,setQuery]=useState('');
   const [category,setCategory]=useState('');
   const [expanded,setExpanded]=useState<string|null>(null);
-  const items=useMemo(()=>DICTIONARY.filter(item=>{
+  const [editorialTerms,setEditorialTerms]=useState<any[]>([]);
+  useEffect(() => {
+    let active = true;
+    void supabase.from('section_content')
+      .select('id,title,summary,category,source_name,source_url,entry_data')
+      .eq('section_key','dictionary').eq('status','published')
+      .order('published_at',{ascending:false}).limit(500)
+      .then(({data}) => {
+        if(active && data) setEditorialTerms(data.map((row:any)=>({
+          id:row.id,termAr:row.title,termEn:row.entry_data?.termEn || '',
+          definition:row.summary,category:row.category,source:row.source_name,sourceUrl:row.source_url
+        })));
+      });
+    return () => { active = false; };
+  }, []);
+  const allTerms = useMemo(() => [...editorialTerms, ...DICTIONARY].filter((item,index,list)=>list.findIndex(x=>x.id===item.id)===index),[editorialTerms]);
+  const categories = useMemo(() => Array.from(new Set([...DICTIONARY_CATEGORIES,...editorialTerms.map((item:any)=>item.category).filter(Boolean)])),[editorialTerms]);
+  const items=useMemo(()=>allTerms.filter(item=>{
     const text=(item.termAr+' '+item.termEn+' '+item.definition+' '+item.category).toLowerCase();
     return (!query||text.includes(query.trim().toLowerCase()))&&(!category||item.category===category);
-  }),[query,category]);
+  }),[allTerms,query,category]);
 
   return (
     <main className="flex-1 bg-[#F8F6F0] py-10 px-4" dir="rtl">
@@ -34,7 +52,7 @@ export default function DictionaryPage() {
           </label>
           <select aria-label="تصنيف المصطلحات" value={category} onChange={e=>setCategory(e.target.value)} className="w-full p-3 border rounded-xl bg-white">
             <option value="">كل المجالات</option>
-            {DICTIONARY_CATEGORIES.map(c=><option key={c} value={c}>{c}</option>)}
+            {categories.map(c=><option key={c} value={c}>{c}</option>)}
           </select>
         </div>
 
