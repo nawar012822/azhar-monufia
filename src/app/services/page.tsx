@@ -4,7 +4,7 @@ import { ArrowLeft, BookA, LibraryBig, Newspaper, Wrench } from 'lucide-react';
 const services = [
   { href:'/news', title:'أخبار المكتبات والمعلومات', description:'متابعة أخبار المؤسسات المهنية والمشروعات الرقمية والدوريات والتدريب من المصادر الأصلية.', icon: Newspaper, count:'9 أخبار مختارة' },
   { href:'/resources', title:'مكتبة الموارد العلمية', description:'روابط للمعايير والأدلة وقواعد البيانات والأدوات المرجعية المفتوحة.', icon: LibraryBig, count:'13 موردًا مرجعيًا' },
-  { href:'/dictionary', title:'قاموس المكتبات والمعلومات', description:'مصطلحات عربية وإنجليزية في الفهرسة والبيانات الوصفية والرقمنة والمستودعات.', icon: BookA, count:'30 مصطلحًا' },
+  { href:'/dictionary', title:'قاموس المكتبات والمعلومات', description:'مصطلحات عربية وإنجليزية في الفهرسة والبيانات الوصفية والرقمنة والمستودعات.', icon: BookA, count:'31 مصطلحًا' },
   { href:'/research-tools', title:'مركز أدوات الباحث', description:'إنشاء الاستشهادات، تنظيم المراجع، استخراج كلمات أولية، وقالب إرشادي لخطة البحث.', icon: Wrench, count:'4 أدوات محلية' }
 ];
 
