@@ -8,9 +8,10 @@ import { supabase } from '@/lib/supabase';
 import { COLLECTIONS, ROOT_PATH } from '@/lib/constants';
 import { loadAccess, Access, treeSort, ITEM_SELECT, flat, ROLE_AR, STATUS_AR, ACCESS_AR, slugify } from '@/lib/repo';
 import MembersPanel from '@/components/MembersPanel';
+import ContentManagerPanel from '@/components/ContentManagerPanel';
 import { ShieldAlert, Search, Trash2, CheckCircle, XCircle, Eye, Download } from 'lucide-react';
 
-type Tab = 'review' | 'materials' | 'members' | 'structure' | 'stats' | 'quality';
+type Tab = 'review' | 'materials' | 'members' | 'structure' | 'stats' | 'quality' | 'content';
 const KIND_AR: Record<string, string> = { university: 'جامعة', faculty: 'كلية', department: 'قسم' };
 
 export default function DashboardPage() {
@@ -39,13 +40,23 @@ export default function DashboardPage() {
   }, [access, orgs]);
 
   const [stats, setStats] = useState<any>(null);
+  const [contentRoles, setContentRoles] = useState<{ org_id: number; section_key: string; role: string }[]>([]);
+  const canManageContent = !!access && (access.isSuper || contentRoles.length > 0);
   const load = async () => {
     const a = await loadAccess(supabase);
     if (!a.userId) { router.push('/login'); return; }
     setAccess(a);
-    if (a.canReview || a.best >= 3) {
+    const { data: assignedContentRoles } = await supabase
+      .from('section_memberships')
+      .select('org_id,section_key,role')
+      .eq('user_id', a.userId);
+    const assigned = assignedContentRoles || [];
+    setContentRoles(assigned);
+    if (a.canReview || a.best >= 3 || a.isSuper || assigned.length > 0) {
       const { data: o } = await supabase.from('orgs').select('id,parent_id,kind,name_ar,path,sort').or(`path.eq.${ROOT_PATH},path.like.${ROOT_PATH}/%`);
       setOrgs(treeSort(o || []));
+    }
+    if (a.canReview || a.best >= 3) {
       const all: any[] = [];
       for (let from = 0; from < 20000; from += 500) {
         const { data: it } = await supabase.from('items').select(ITEM_SELECT).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + 499);
@@ -120,7 +131,7 @@ export default function DashboardPage() {
   };
 
   if (loading) return <div className="min-h-screen flex items-center justify-center bg-slate-50"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#1B4D3E]"></div></div>;
-  if (!access || !(access.canReview || canAdmin)) return (
+  if (!access || !(access.canReview || canAdmin || canManageContent)) return (
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4" dir="rtl">
       <div className="bg-white p-12 rounded-3xl shadow-xl text-center max-w-md border">
         <ShieldAlert className="w-20 h-20 text-red-500 mx-auto mb-6" />
@@ -163,8 +174,9 @@ export default function DashboardPage() {
     }).length
   }));
   const tabs: [Tab, string][] = [['review', `صندوق المراجعة${pending.length ? ` (${pending.length})` : ''}`], ['materials', 'كل المواد']];
+  if (canManageContent) tabs.push(['content', 'إدارة المحتوى']);
   if (canAdmin) tabs.push(['members', 'الأعضاء'], ['structure', 'الكليات والأقسام'], ['stats', 'الإحصائيات'], ['quality', 'جودة البيانات']);
-  const label = access.isSuper ? 'المدير العام' : access.best >= 3 ? 'مدير' : 'مراجع';
+  const label = access.isSuper ? 'المدير العام' : access.best >= 3 ? 'مدير' : access.canReview ? 'مراجع' : 'مسؤول محتوى';
 
   return (
     <main className="flex-1 bg-[#F8F6F0] pb-20" dir="rtl">
@@ -272,6 +284,10 @@ export default function DashboardPage() {
               ))}
             </div>
           </div>
+        )}
+
+        {tab === 'content' && canManageContent && (
+          <ContentManagerPanel access={access} roles={contentRoles} orgs={orgs} />
         )}
 
         {tab === 'quality' && canAdmin && (
