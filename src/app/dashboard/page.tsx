@@ -84,15 +84,39 @@ export default function DashboardPage() {
   const addOrg = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!oParent || !oName.trim()) return;
-    const slug = slugify(oSlug) || `d-${Date.now().toString(36)}`;
     const parent = orgs.find(o => o.id === Number(oParent));
-    const { data, error } = await supabase.from('orgs').insert({ parent_id: Number(oParent), slug, name_ar: oName.trim(), kind: 'department' }).select('id').single();
+    if (!parent) return notify('تعذر تحديد الجهة الأعلى. حدّث الصفحة وحاول مرة أخرى.');
+    const kind = parent.kind === 'university' ? 'faculty' : 'department';
+    const slug = slugify(oSlug) || `d-${Date.now().toString(36)}`;
+    const { data, error } = await supabase
+      .from('orgs')
+      .insert({ parent_id: Number(oParent), slug, name_ar: oName.trim(), kind })
+      .select('id')
+      .single();
     if (error) return notify('خطأ: ' + error.message);
-    if (parent?.kind === 'university') {
-      // a new faculty starts with the standard collections
-      await supabase.from('collections').insert(COLLECTIONS.map((c, i) => ({ org_id: data.id, slug: c.slug, name_ar: c.name, icon: c.icon, sort: i + 1 })));
+
+    if (kind === 'faculty') {
+      // New faculties receive the same nine standard collections as the current faculty.
+      const { error: collectionError } = await supabase.from('collections').insert(
+        COLLECTIONS.map((collection, index) => ({
+          org_id: data.id,
+          slug: collection.slug,
+          name_ar: collection.name,
+          icon: collection.icon,
+          sort: index + 1
+        }))
+      );
+      if (collectionError) {
+        flash('تمت إضافة الكلية، لكن تعذر إنشاء مجموعاتها الافتراضية. راجع سجل الإدارة قبل بدء الإيداع.');
+        load();
+        return;
+      }
     }
-    setOName(''); setOSlug(''); flash('تمت الإضافة.'); load();
+
+    setOName('');
+    setOSlug('');
+    flash(kind === 'faculty' ? 'تمت إضافة الكلية ومجموعاتها الافتراضية.' : 'تمت إضافة القسم.');
+    load();
   };
 
   if (loading) return <div className="min-h-screen flex items-center justify-center bg-slate-50"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#1B4D3E]"></div></div>;
