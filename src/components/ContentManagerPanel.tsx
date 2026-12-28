@@ -138,8 +138,16 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
       setMessage({ text: 'أدخل العنوان واختر نطاق النشر أولًا.', ok: false });
       return;
     }
-    if (form.source_url && !/^https?:\/\//i.test(form.source_url)) {
-      setMessage({ text: 'رابط المصدر يجب أن يبدأ بـ https:// أو http://', ok: false });
+    if (!form.summary.trim()) {
+      setMessage({ text: 'أدخل الملخص أو الوصف أو التعريف قبل الحفظ.', ok: false });
+      return;
+    }
+    if (!form.source_name.trim()) {
+      setMessage({ text: 'أدخل اسم المصدر أو الجهة الأصلية.', ok: false });
+      return;
+    }
+    if (!form.source_url.trim() || !/^https?:\/\//i.test(form.source_url)) {
+      setMessage({ text: 'أدخل رابط المصدر الأصلي كاملًا ويجب أن يبدأ بـ https:// أو http://', ok: false });
       return;
     }
     if (!access.userId) { setMessage({ text: 'يجب تسجيل الدخول أولًا.', ok: false }); return; }
