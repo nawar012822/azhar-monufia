@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { serverClient } from '@/lib/supabase';
 import { presignR2Get, r2Configured } from '@/lib/r2';
+import { SITE_URL } from '@/lib/constants';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,6 +33,12 @@ export async function GET(_req: Request, props: { params: Promise<{ id: string }
 
   let url: string | null = null;
   if (file.bucket === 'r2') {
+    if (!r2Configured()) {
+      // Preview-only fallback: production rechecks that this item is approved and open
+      // before issuing its short-lived R2 URL. R2 credentials stay server-side in production.
+      const productionUrl = new URL(`/item/${params.id}/pdf`, SITE_URL);
+      if (productionUrl.origin !== new URL(_req.url).origin) return NextResponse.redirect(productionUrl, 302);
+    }
     if (r2Configured()) url = presignR2Get(file.file_key, { expires: 300 });
   } else if (file.bucket === 'books') {
     // Legacy public bucket: this branch is reached only for approved, open items.
