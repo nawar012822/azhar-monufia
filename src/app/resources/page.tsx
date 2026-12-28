@@ -1,17 +1,37 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ExternalLink, LibraryBig, Search } from 'lucide-react';
 import { RESOURCES, RESOURCE_CATEGORIES } from '@/lib/content/resources';
+import { supabase } from '@/lib/supabase';
 
 export default function ResourcesPage() {
   const [query,setQuery]=useState('');
   const [category,setCategory]=useState('');
-  const items=useMemo(()=>RESOURCES.filter(item=>{
+  const [editorialResources,setEditorialResources]=useState<any[]>([]);
+  useEffect(() => {
+    let active = true;
+    void supabase.from('section_content')
+      .select('id,title,summary,category,source_name,source_url,language,entry_data')
+      .eq('section_key','resources').eq('status','published')
+      .order('published_at',{ascending:false}).limit(200)
+      .then(({data}) => {
+        if(active && data) setEditorialResources(data.map((row:any)=>({
+          id:row.id,title:row.title,description:row.summary,category:row.category,
+          provider:row.source_name,url:row.source_url,
+          access:row.entry_data?.access || 'مفتوح',language:row.language || 'متعدد',
+          note:row.entry_data?.note || ''
+        })));
+      });
+    return () => { active = false; };
+  }, []);
+  const allResources = useMemo(() => [...editorialResources, ...RESOURCES].filter((item,index,list)=>list.findIndex(x=>x.id===item.id)===index),[editorialResources]);
+  const categories = useMemo(() => Array.from(new Set([...RESOURCE_CATEGORIES,...editorialResources.map((item:any)=>item.category).filter(Boolean)])),[editorialResources]);
+  const items=useMemo(()=>allResources.filter(item=>{
     const text=(item.title+' '+item.description+' '+item.provider+' '+item.category).toLowerCase();
     return (!query||text.includes(query.trim().toLowerCase()))&&(!category||item.category===category);
-  }),[query,category]);
+  }),[allResources,query,category]);
 
   return (
     <main className="flex-1 bg-[#F8F6F0] py-10 px-4" dir="rtl">
@@ -33,7 +53,7 @@ export default function ResourcesPage() {
           </label>
           <select aria-label="تصنيف الموارد" value={category} onChange={e=>setCategory(e.target.value)} className="w-full p-3 border rounded-xl bg-white">
             <option value="">كل التصنيفات</option>
-            {RESOURCE_CATEGORIES.map(c=><option key={c} value={c}>{c}</option>)}
+            {categories.map(c=><option key={c} value={c}>{c}</option>)}
           </select>
         </div>
 
