@@ -8,7 +8,21 @@ import { Access, ROLE_AR } from '@/lib/repo';
 type U = {
   id: string; email: string; full_name: string | null; created_at: string; last_sign_in_at: string | null;
   is_owner: boolean; is_super: boolean; banned: boolean; suspended_until: string | null;
-  no_download: boolean; no_upload: boolean; roles: { org_id: number; org: string; path: string; role: string; can_publish: boolean }[];
+  no_download: boolean; no_upload: boolean;
+  roles: { org_id: number; org: string; path: string; role: string; can_publish: boolean }[];
+  section_roles: { org_id: number; org: string; path: string; section_key: string; role: string }[];
+};
+
+const SECTION_LABEL: Record<string, string> = {
+  news: 'الأخبار',
+  resources: 'الموارد العلمية',
+  dictionary: 'قاموس المصطلحات',
+  research_tools: 'أدوات الباحث',
+};
+const SECTION_ROLE_LABEL: Record<string, string> = {
+  editor: 'محرر',
+  publisher: 'مسؤول نشر',
+  manager: 'مدير القسم',
 };
 
 const ROLE_OPTIONS: [string, string, string][] = [
@@ -40,6 +54,9 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
   const [scope, setScope] = useState('');
   const [days, setDays] = useState('0');
   const [email, setEmail] = useState('');
+  const [contentSection, setContentSection] = useState('news');
+  const [contentRole, setContentRole] = useState('editor');
+  const [contentScope, setContentScope] = useState('');
   const PAGE = 30;
   const isSuper = access.isSuper;
 
@@ -53,15 +70,40 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
     return mine.filter(o => o.kind !== 'university');
   }, [orgs, access, isSuper]);
 
+  const sectionScopes = useMemo(() => isSuper ? orgs : scopes, [isSuper, orgs, scopes]);
+
   useEffect(() => { if (!scope && scopes[0]) setScope(String(scopes[0].id)); }, [scopes]);
+  useEffect(() => {
+    if (contentScope || sectionScopes.length === 0) return;
+    const university = sectionScopes.find(o => o.kind === 'university');
+    setContentScope(String((isSuper && university ? university : sectionScopes[0]).id));
+  }, [contentScope, isSuper, sectionScopes]);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await supabase.rpc('admin_users', { p_q: q, p_limit: PAGE, p_offset: page * PAGE });
-    if (error) setMsg({ t: 'تعذر تحميل القائمة: ' + error.message, ok: false });
-    else { setUsers(data || []); setTotal(data?.[0]?.total ?? 0); }
+    const [usersResult, contentResult] = await Promise.all([
+      supabase.rpc('admin_users', { p_q: q, p_limit: PAGE, p_offset: page * PAGE }),
+      supabase.from('section_memberships').select('user_id,org_id,section_key,role')
+    ]);
+    if (usersResult.error) {
+      setMsg({ t: 'تعذر تحميل القائمة: ' + usersResult.error.message, ok: false });
+    } else {
+      const contentRoles = contentResult.error ? [] : (contentResult.data || []);
+      setUsers((usersResult.data || []).map((user: any) => ({
+        ...user,
+        section_roles: contentRoles.filter((item: any) => item.user_id === user.id).map((item: any) => ({
+          ...item,
+          org: orgs.find(o => o.id === item.org_id)?.name_ar || 'نطاق غير معروف',
+          path: orgs.find(o => o.id === item.org_id)?.path || ''
+        }))
+      })));
+      setTotal(usersResult.data?.[0]?.total ?? 0);
+      if (contentResult.error) {
+        setMsg({ t: 'تعذر تحميل صلاحيات أقسام المحتوى: ' + contentResult.error.message, ok: false });
+      }
+    }
     setLoading(false);
-  }, [q, page]);
+  }, [q, page, orgs]);
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
 
   const run = async (fn: string, args: any, ok = 'تم الحفظ ✓') => {
@@ -87,6 +129,10 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
     if (u.is_owner) b.push({ t: 'صاحب الموقع', c: 'bg-[#1B4D3E] text-white' });
     else if (u.is_super) b.push({ t: 'مدير عام', c: 'bg-red-100 text-red-700' });
     u.roles.forEach(r => b.push({ t: `${ROLE_AR[r.role]} • ${r.org}`, c: r.role === 'admin' ? 'bg-amber-100 text-amber-800' : r.role === 'moderator' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700' }));
+    u.section_roles.forEach(r => b.push({
+      t: `${SECTION_ROLE_LABEL[r.role] || r.role} • ${SECTION_LABEL[r.section_key] || r.section_key}`,
+      c: r.role === 'manager' ? 'bg-violet-100 text-violet-800' : r.role === 'publisher' ? 'bg-sky-100 text-sky-800' : 'bg-indigo-50 text-indigo-700'
+    }));
     if (!u.is_super && u.roles.length === 0) b.push({ t: 'عضو عادي', c: 'bg-gray-100 text-gray-600' });
     if (u.banned) b.push({ t: 'محظور', c: 'bg-red-600 text-white' });
     else if (u.suspended_until && new Date(u.suspended_until) > new Date()) b.push({ t: 'موقوف حتى ' + new Date(u.suspended_until).toLocaleDateString('ar-EG'), c: 'bg-orange-500 text-white' });
@@ -177,6 +223,43 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                             <button type="button" onClick={() => saveRole(u)} className="bg-[#1B4D3E] text-white px-6 py-3 rounded-xl font-bold hover:bg-[#153d31]">حفظ الدور</button>
                           </div>
                           {role === 'member' && <p className="text-xs text-gray-500 mt-2">هيشيل كل أدواره ويفضل يعرض ويحمّل بس.</p>}
+                        </div>
+
+                        <div className="space-y-3 border-t pt-4">
+                          <div>
+                            <h4 className="font-bold text-gray-800">مسؤوليات أقسام المحتوى</h4>
+                            <p className="text-xs text-gray-500 mt-1">صلاحيات مستقلة عن رفع الأبحاث ومراجعتها. مدير القسم يُعيّنه المدير العام فقط.</p>
+                          </div>
+                          {u.section_roles.length > 0 ? (
+                            <div className="flex flex-wrap gap-2">
+                              {u.section_roles.map(r => (
+                                <span key={`${r.org_id}-${r.section_key}`} className="inline-flex items-center gap-2 bg-white border rounded-full pl-1 pr-3 py-1 text-xs">
+                                  {SECTION_LABEL[r.section_key] || r.section_key} • {SECTION_ROLE_LABEL[r.role] || r.role} • {r.org}
+                                  {(isSuper || r.role !== 'manager') && (
+                                    <button type="button"
+                                      onClick={() => run('remove_section_role', { p_user: u.id, p_org: r.org_id, p_section: r.section_key }, 'تم إلغاء مسؤولية القسم ✓')}
+                                      className="w-6 h-6 rounded-full hover:bg-red-50 text-red-600 font-bold"
+                                      aria-label="إلغاء مسؤولية القسم">×</button>
+                                  )}
+                                </span>
+                              ))}
+                            </div>
+                          ) : <p className="text-xs text-gray-500">لا توجد مسؤوليات محتوى معينة لهذا الحساب.</p>}
+                          <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+                            <select aria-label="قسم المحتوى" value={contentSection} onChange={e => setContentSection(e.target.value)} className="p-3 border rounded-xl bg-white">
+                              {Object.entries(SECTION_LABEL).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                            </select>
+                            <select aria-label="دور المحتوى" value={contentRole} onChange={e => setContentRole(e.target.value)} className="p-3 border rounded-xl bg-white">
+                              <option value="editor">محرر — ينشئ ويعدل المسودات</option>
+                              <option value="publisher">مسؤول نشر — يراجع وينشر</option>
+                              {isSuper && <option value="manager">مدير القسم — يدير محتوى القسم</option>}
+                            </select>
+                            <select aria-label="نطاق المحتوى" value={contentScope} onChange={e => setContentScope(e.target.value)} className="p-3 border rounded-xl bg-white md:col-span-1">
+                              {sectionScopes.map(o => <option key={o.id} value={o.id}>{o.kind === 'university' ? 'كل الجامعة: ' : o.kind === 'faculty' ? 'الكلية: ' : 'القسم: '}{o.name_ar}</option>)}
+                            </select>
+                            <button type="button" disabled={!contentScope} onClick={() => run('set_section_role', { p_user: u.id, p_org: Number(contentScope), p_section: contentSection, p_role: contentRole }, 'تم تعيين مسؤول المحتوى ✓')}
+                              className="bg-indigo-700 text-white px-4 py-3 rounded-xl font-bold disabled:opacity-40">تعيين المسؤولية</button>
+                          </div>
                         </div>
 
                         {isSuper && (
