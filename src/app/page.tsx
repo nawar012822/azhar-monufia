@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Search, ArrowLeft, Folder } from 'lucide-react';
+import { Search, ArrowLeft, Folder, BookA, LibraryBig, Newspaper, Wrench } from 'lucide-react';
 import ItemCard from '@/components/ItemCard';
 import { supabase } from '@/lib/supabase';
 import { COLLECTIONS, ROOT_PATH } from '@/lib/constants';
@@ -146,6 +146,30 @@ export default function Home() {
                 <span className="block font-bold text-gray-900 group-hover:text-[#1B4D3E] text-[13px] sm:text-sm md:text-base leading-snug [overflow-wrap:anywhere]">{c.name}</span>
                 <span className="text-xs text-gray-400 whitespace-nowrap">{countOf(c.id).toLocaleString('ar-EG')} مادة</span>
               </span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="max-w-6xl mx-auto px-4 pt-14">
+        <div className="flex items-end justify-between gap-3 mb-6">
+          <div>
+            <p className="text-sm font-bold text-[#B59555] mb-1">خدمات معرفية جديدة</p>
+            <h2 className="text-2xl md:text-3xl font-bold text-[#1B4D3E] font-serif">مركز المعرفة والباحث</h2>
+          </div>
+          <Link href="/services" className="text-sm font-bold text-[#1B4D3E] hover:underline">كل الخدمات</Link>
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+          {[
+            {href:'/news',title:'الأخبار المهنية',sub:'أخبار ومبادرات موثقة',Icon:Newspaper},
+            {href:'/resources',title:'الموارد العلمية',sub:'معايير ومراجع وقواعد بيانات',Icon:LibraryBig},
+            {href:'/dictionary',title:'قاموس التخصص',sub:'مصطلحات عربية وإنجليزية',Icon:BookA},
+            {href:'/research-tools',title:'أدوات الباحث',sub:'استشهادات وتنظيم البحث',Icon:Wrench},
+          ].map(({href,title,sub,Icon})=>( 
+            <Link href={href} key={href} className="bg-white border border-gray-200 rounded-2xl p-4 md:p-5 flex flex-col gap-3 hover:shadow-md hover:border-[#1B4D3E]/30 transition">
+              <span className="w-11 h-11 rounded-xl bg-[#EAF1ED] flex items-center justify-center text-[#1B4D3E]"><Icon className="w-5 h-5"/></span>
+              <span className="font-bold text-[#1B4D3E] text-sm md:text-base">{title}</span>
+              <span className="text-xs text-gray-500 leading-5">{sub}</span>
             </Link>
           ))}
         </div>

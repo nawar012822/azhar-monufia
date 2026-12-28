@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { presignR2Get, r2Configured } from '@/lib/r2';
 import { SUPABASE_URL, SUPABASE_KEY } from '@/lib/supabase';
+import { SITE_URL } from '@/lib/constants';
 
 export const runtime = 'nodejs';
 
@@ -23,12 +24,41 @@ function limited(ip: string) {
 export async function POST(req: Request) {
   const ip = (req.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim();
   if (limited(ip)) return NextResponse.json({ error: 'too many requests' }, { status: 429 });
-  if (!r2Configured()) return NextResponse.json({ error: 'storage not configured' }, { status: 503 });
-
   let body: any;
   try { body = await req.json(); } catch { return NextResponse.json({ error: 'bad request' }, { status: 400 }); }
   const key = typeof body?.file_key === 'string' ? body.file_key : '';
   if (!key || key.length > 300 || key.includes('..')) return NextResponse.json({ error: 'bad request' }, { status: 400 });
+
+  if (!r2Configured()) {
+    // Preview deployments do not receive production R2 credentials. Relay through the
+    // canonical production endpoint, which repeats the same Supabase Auth and RLS checks.
+    // Never copy R2 secrets into preview environments.
+    const productionUrl = new URL('/api/file-url', SITE_URL);
+    if (productionUrl.origin === new URL(req.url).origin) {
+      return NextResponse.json({ error: 'storage not configured' }, { status: 503 });
+    }
+    const forwardHeaders = new Headers({ 'Content-Type': 'application/json' });
+    const authorization = req.headers.get('authorization');
+    if (authorization) forwardHeaders.set('Authorization', authorization);
+    try {
+      const upstream = await fetch(productionUrl, {
+        method: 'POST',
+        headers: forwardHeaders,
+        body: JSON.stringify(body),
+        cache: 'no-store',
+      });
+      const responseBody = await upstream.arrayBuffer();
+      return new NextResponse(responseBody, {
+        status: upstream.status,
+        headers: {
+          'Content-Type': upstream.headers.get('content-type') || 'application/json',
+          'Cache-Control': 'no-store',
+        },
+      });
+    } catch {
+      return NextResponse.json({ error: 'storage service unavailable' }, { status: 502 });
+    }
+  }
 
   const authorization = req.headers.get('authorization');
   const bearer = authorization?.match(/^Bearer\s+(\S+)$/i);

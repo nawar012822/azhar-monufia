@@ -22,29 +22,36 @@ export default function LoginPage() {
     setLoading(true);
     setErrorMsg('');
 
-    const { error } = await supabase.auth.signInWithPassword({
-      email: form.email,
-      password: form.password,
-      options: captcha ? { captchaToken: captcha } : undefined,
-    });
-    if (error) setCk(k => k + 1);
-
-    if (error) {
-      {
-        const m = (error.message || '').toLowerCase();
-        setErrorMsg(
-          m.includes('banned') ? 'هذا الحساب موقوف. تواصل مع إدارة الموقع.' :
-          m.includes('not confirmed') ? 'لم يتم تأكيد البريد بعد. استخدم «إنشاء حساب جديد» لإعادة إرسال الكود.' :
-          m.includes('invalid') ? 'البريد أو كلمة المرور غير صحيحة.' :
-          (error as any).status === 429 ? 'محاولات كثيرة، انتظر قليلًا.' :
-          'تعذّر تسجيل الدخول الآن، حاول لاحقًا.'
-        );
-      }
-      setLoading(false);
-    } else {
-      router.push('/');
-      router.refresh();
+    let authError: any = null;
+    try {
+      const result = await supabase.auth.signInWithPassword({
+        email: form.email,
+        password: form.password,
+        options: captcha ? { captchaToken: captcha } : undefined,
+      });
+      authError = result.error;
+    } catch (err) {
+      authError = err;
     }
+
+    if (authError) {
+      setCk(k => k + 1);
+      const m = String(authError.message || '').toLowerCase();
+      setErrorMsg(
+        m.includes('banned') ? 'هذا الحساب موقوف. تواصل مع إدارة الموقع.' :
+        m.includes('not confirmed') ? 'لم يتم تأكيد البريد بعد. استخدم «إنشاء حساب جديد» لإعادة إرسال الكود.' :
+        m.includes('captcha') || m.includes('turnstile') ? 'فشل اختبار التحقق الأمني. أعد تحميل الصفحة وأكمل الاختبار ثم حاول مرة أخرى.' :
+        authError.status === 429 || m.includes('rate limit') ? 'محاولات كثيرة، انتظر قليلًا ثم حاول مرة أخرى.' :
+        m.includes('invalid') || m.includes('credentials') ? 'البريد أو كلمة المرور غير صحيحة.' :
+        m.includes('fetch') || m.includes('network') || m.includes('timeout') ? 'تعذر الاتصال بخدمة تسجيل الدخول. تحقق من الإنترنت وحاول مرة أخرى.' :
+        'تعذّر تسجيل الدخول الآن. حاول مرة أخرى بعد قليل.'
+      );
+      setLoading(false);
+      return;
+    }
+
+    router.push('/');
+    router.refresh();
   };
 
   return (

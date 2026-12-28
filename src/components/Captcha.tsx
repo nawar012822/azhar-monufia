@@ -48,7 +48,13 @@ export default function Captcha({ onToken, resetKey = 0 }: { onToken: (t: string
       <div ref={ref} className="flex justify-center" />
       {errCode && (
         <p className="text-xs text-center text-red-600 mt-2 leading-relaxed" dir="rtl">
-          {errCode === 'script' ? 'تعذّر تحميل اختبار التحقق. تأكد من الاتصال أو أوقف مانع الإعلانات أو الـ VPN وحدّث الصفحة.' : 'فشل اختبار التحقق، وبنعيد المحاولة تلقائيًا.'}
+          {errCode === '110200'
+            ? 'نطاق هذه النسخة غير مضاف إلى النطاقات المسموح بها في Cloudflare Turnstile. يجب إضافة اسم النطاق في Hostname Management.'
+            : errCode === '110100' || errCode === '110110'
+              ? 'مفتاح التحقق غير صحيح أو غير نشط. راجع إعدادات Turnstile في Cloudflare.'
+              : errCode === '200500' || errCode === 'script'
+                ? 'تعذّر الاتصال بخدمة التحقق. تأكد من السماح بـ challenges.cloudflare.com ومن عدم حجبها بواسطة الشبكة أو مانع الإعلانات.'
+                : 'فشل اختبار التحقق، وبنعيد المحاولة تلقائيًا.'}
           {' '}كود الخطأ: <span dir="ltr">{errCode}</span>
         </p>
       )}

@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { loadAccess, Access } from '@/lib/repo';
 import { mergeLocalIntoAccount } from '@/lib/local-library';
 
-const LINKS: [string, string][] = [['/', 'الرئيسية'], ['/search', 'البحث'], ['/my-library', 'مكتبتي'], ['/about', 'عن المستودع'], ['/contact', 'اتصل بنا']];
+const LINKS: [string, string][] = [['/', 'الرئيسية'], ['/search', 'البحث'], ['/my-library', 'مكتبتي'], ['/services', 'مركز المعرفة'], ['/about', 'عن المستودع'], ['/contact', 'اتصل بنا']];
 
 export default function SiteHeader() {
   const path = usePathname();
@@ -15,14 +15,35 @@ export default function SiteHeader() {
   const [open, setOpen] = useState(false);
   const [user, setUser] = useState<any>(null);
   const [access, setAccess] = useState<Access | null>(null);
+  const [canManageEditorial, setCanManageEditorial] = useState(false);
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => { setUser(user); if (user) { loadAccess(supabase).then(setAccess); mergeLocalIntoAccount(user.id); } });
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => {
-      setUser(s?.user ?? null);
-      if (!s) setAccess(null); else { loadAccess(supabase).then(setAccess); if (_e === 'SIGNED_IN') mergeLocalIntoAccount(s.user.id); }
+    let active = true;
+    const syncUserAccess = async (currentUser: any) => {
+      setUser(currentUser);
+      if (!currentUser) {
+        setAccess(null);
+        setCanManageEditorial(false);
+        return;
+      }
+      const [repositoryAccess, editorialAccess] = await Promise.all([
+        loadAccess(supabase),
+        supabase.from('section_memberships').select('user_id').eq('user_id', currentUser.id).limit(1)
+      ]);
+      if (!active) return;
+      setAccess(repositoryAccess);
+      setCanManageEditorial(!!editorialAccess.data?.length);
+    };
+
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      void syncUserAccess(user);
+      if (user) mergeLocalIntoAccount(user.id);
     });
-    return () => data.subscription.unsubscribe();
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => {
+      void syncUserAccess(s?.user ?? null);
+      if (_e === 'SIGNED_IN' && s?.user) mergeLocalIntoAccount(s.user.id);
+    });
+    return () => { active = false; data.subscription.unsubscribe(); };
   }, []);
   useEffect(() => setOpen(false), [path]);
 
@@ -49,7 +70,7 @@ export default function SiteHeader() {
           {access?.canUpload && <Link href="/deposit" className="px-4 py-2 rounded-lg bg-[#D4AF37]/15 text-[#8a6d1c] font-bold text-sm hover:bg-[#D4AF37]/25">+ إيداع مادة</Link>}
           {user ? (
             <>
-              {access && (access.canReview || access.canUpload) && <Link href="/dashboard" className={lk('/dashboard')}>لوحة التحكم</Link>}
+              {access && (access.canReview || access.canUpload || canManageEditorial) && <Link href="/dashboard" className={lk('/dashboard')}>لوحة التحكم</Link>}
               <Link href="/profile" className={lk('/profile')}>حسابي</Link>
               <button onClick={logout} className="px-3 py-2 rounded-lg text-sm font-bold text-red-600 hover:bg-red-50">خروج</button>
             </>
@@ -73,7 +94,7 @@ export default function SiteHeader() {
           {access?.canUpload && <Link href="/deposit" className="px-3 py-3 font-bold text-[#8a6d1c]">+ إيداع مادة</Link>}
           {user ? (
             <>
-              {access && (access.canReview || access.canUpload) && <Link href="/dashboard" className="px-3 py-3 font-bold text-[#1B4D3E]">لوحة التحكم</Link>}
+              {access && (access.canReview || access.canUpload || canManageEditorial) && <Link href="/dashboard" className="px-3 py-3 font-bold text-[#1B4D3E]">لوحة التحكم</Link>}
               <Link href="/profile" className="px-3 py-3 font-bold text-gray-700">حسابي</Link>
               <button onClick={logout} className="px-3 py-3 font-bold text-red-600 text-right">خروج</button>
             </>

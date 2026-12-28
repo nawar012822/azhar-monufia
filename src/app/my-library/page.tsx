@@ -5,6 +5,10 @@ import { ArrowRight, Bookmark, Clock, Heart, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { clearRecent, getReading, getRecent, removeReading, Mini } from '@/lib/local-library';
 
+function Empty({ t }: { t: string }) {
+  return <p className="text-gray-500 bg-white border rounded-xl p-6 text-center">{t}</p>;
+}
+
 function List({ items, onRemove }: { items: Mini[]; onRemove?: (m: Mini) => void }) {
   return (
     <ul className="space-y-3">
@@ -36,8 +40,6 @@ export default function MyLibraryPage() {
       setFavs((data || []).map((r: any) => { const i = Array.isArray(r.items) ? r.items[0] : r.items; return i ? { id: i.id, title: i.title, author: i.author, at: 0 } : null; }).filter(Boolean) as Mini[]);
     });
   }, []);
-
-  const Empty = ({ t }: { t: string }) => <p className="text-gray-500 bg-white border rounded-xl p-6 text-center">{t}</p>;
 
   return (
     <main className="flex-1 bg-[#F8F6F0] py-12 px-4" dir="rtl">

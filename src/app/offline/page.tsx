@@ -1,3 +1,5 @@
+import Link from 'next/link';
+
 export const metadata = { title: 'لا يوجد اتصال | المستودع الرقمي' };
 
 export default function OfflinePage() {
@@ -8,7 +10,7 @@ export default function OfflinePage() {
         <p className="text-muted-foreground">
           تعذّر الوصول إلى المستودع الآن. الصفحات التي زرتها من قبل تعمل بدون إنترنت. حاول مرة أخرى عند عودة الاتصال.
         </p>
-        <a href="/" className="inline-block rounded-xl bg-primary px-5 py-2 text-primary-foreground">إعادة المحاولة</a>
+        <Link href="/" className="inline-block rounded-xl bg-primary px-5 py-2 text-primary-foreground">إعادة المحاولة</Link>
       </div>
     </main>
   );

@@ -8,9 +8,10 @@ import { supabase } from '@/lib/supabase';
 import { COLLECTIONS, ROOT_PATH } from '@/lib/constants';
 import { loadAccess, Access, treeSort, ITEM_SELECT, flat, ROLE_AR, STATUS_AR, ACCESS_AR, slugify } from '@/lib/repo';
 import MembersPanel from '@/components/MembersPanel';
+import ContentManagerPanel from '@/components/ContentManagerPanel';
 import { ShieldAlert, Search, Trash2, CheckCircle, XCircle, Eye, Download } from 'lucide-react';
 
-type Tab = 'review' | 'materials' | 'members' | 'structure' | 'stats';
+type Tab = 'review' | 'materials' | 'members' | 'structure' | 'stats' | 'quality' | 'content';
 const KIND_AR: Record<string, string> = { university: 'جامعة', faculty: 'كلية', department: 'قسم' };
 
 export default function DashboardPage() {
@@ -39,13 +40,24 @@ export default function DashboardPage() {
   }, [access, orgs]);
 
   const [stats, setStats] = useState<any>(null);
+  const [contentRoles, setContentRoles] = useState<{ org_id: number; section_key: string; role: string }[]>([]);
+  const canManageContent = !!access && (access.isSuper || contentRoles.length > 0);
   const load = async () => {
     const a = await loadAccess(supabase);
     if (!a.userId) { router.push('/login'); return; }
     setAccess(a);
-    if (a.canReview || a.best >= 3) {
+    const { data: assignedContentRoles } = await supabase
+      .from('section_memberships')
+      .select('org_id,section_key,role')
+      .eq('user_id', a.userId);
+    const assigned = assignedContentRoles || [];
+    setContentRoles(assigned);
+    if (!a.canReview && a.best < 3 && !a.isSuper && assigned.length > 0) setTab('content');
+    if (a.canReview || a.best >= 3 || a.isSuper || assigned.length > 0) {
       const { data: o } = await supabase.from('orgs').select('id,parent_id,kind,name_ar,path,sort').or(`path.eq.${ROOT_PATH},path.like.${ROOT_PATH}/%`);
       setOrgs(treeSort(o || []));
+    }
+    if (a.canReview || a.best >= 3) {
       const all: any[] = [];
       for (let from = 0; from < 20000; from += 500) {
         const { data: it } = await supabase.from('items').select(ITEM_SELECT).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + 499);
@@ -84,19 +96,43 @@ export default function DashboardPage() {
   const addOrg = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!oParent || !oName.trim()) return;
-    const slug = slugify(oSlug) || `d-${Date.now().toString(36)}`;
     const parent = orgs.find(o => o.id === Number(oParent));
-    const { data, error } = await supabase.from('orgs').insert({ parent_id: Number(oParent), slug, name_ar: oName.trim(), kind: 'department' }).select('id').single();
+    if (!parent) return notify('تعذر تحديد الجهة الأعلى. حدّث الصفحة وحاول مرة أخرى.');
+    const kind = parent.kind === 'university' ? 'faculty' : 'department';
+    const slug = slugify(oSlug) || `d-${Date.now().toString(36)}`;
+    const { data, error } = await supabase
+      .from('orgs')
+      .insert({ parent_id: Number(oParent), slug, name_ar: oName.trim(), kind })
+      .select('id')
+      .single();
     if (error) return notify('خطأ: ' + error.message);
-    if (parent?.kind === 'university') {
-      // a new faculty starts with the standard collections
-      await supabase.from('collections').insert(COLLECTIONS.map((c, i) => ({ org_id: data.id, slug: c.slug, name_ar: c.name, icon: c.icon, sort: i + 1 })));
+
+    if (kind === 'faculty') {
+      // New faculties receive the same nine standard collections as the current faculty.
+      const { error: collectionError } = await supabase.from('collections').insert(
+        COLLECTIONS.map((collection, index) => ({
+          org_id: data.id,
+          slug: collection.slug,
+          name_ar: collection.name,
+          icon: collection.icon,
+          sort: index + 1
+        }))
+      );
+      if (collectionError) {
+        flash('تمت إضافة الكلية، لكن تعذر إنشاء مجموعاتها الافتراضية. راجع سجل الإدارة قبل بدء الإيداع.');
+        load();
+        return;
+      }
     }
-    setOName(''); setOSlug(''); flash('تمت الإضافة.'); load();
+
+    setOName('');
+    setOSlug('');
+    flash(kind === 'faculty' ? 'تمت إضافة الكلية ومجموعاتها الافتراضية.' : 'تمت إضافة القسم.');
+    load();
   };
 
   if (loading) return <div className="min-h-screen flex items-center justify-center bg-slate-50"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#1B4D3E]"></div></div>;
-  if (!access || !(access.canReview || canAdmin)) return (
+  if (!access || !(access.canReview || canAdmin || canManageContent)) return (
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4" dir="rtl">
       <div className="bg-white p-12 rounded-3xl shadow-xl text-center max-w-md border">
         <ShieldAlert className="w-20 h-20 text-red-500 mx-auto mb-6" />
@@ -113,9 +149,36 @@ export default function DashboardPage() {
   const views = stats?.views ?? items.reduce((s, i) => s + (i.views || 0), 0), downloads = stats?.downloads ?? items.reduce((s, i) => s + (i.downloads || 0), 0);
   const byColl: Record<string, number> = stats?.by_collection ?? (() => { const m: Record<string, number> = {}; items.forEach(i => { m[i.collection] = (m[i.collection] || 0) + 1; }); return m; })();
   const top: any[] = stats?.top ?? [...items].sort((a, b) => b.views - a.views).slice(0, 5);
-  const tabs: [Tab, string][] = [['review', `صندوق المراجعة${pending.length ? ` (${pending.length})` : ''}`], ['materials', 'كل المواد']];
-  if (canAdmin) tabs.push(['members', 'الأعضاء'], ['structure', 'الكليات والأقسام'], ['stats', 'الإحصائيات']);
-  const label = access.isSuper ? 'المدير العام' : access.best >= 3 ? 'مدير' : 'مراجع';
+  // Read-only metadata quality report: never edits repository records automatically.
+  const qualityFields: [string, (item: any) => unknown][] = [
+    ['العنوان', item => item.title],
+    ['المؤلف', item => item.author],
+    ['المستخلص', item => item.abstract],
+    ['الكلمات المفتاحية', item => item.keywords],
+    ['سنة النشر', item => item.date_issued],
+    ['جهة النشر', item => item.publisher],
+    ['المجموعة العلمية', item => item.collection_id],
+  ];
+  const qualityItems = items.map(item => ({
+    ...item,
+    missingFields: qualityFields.filter(([, getValue]) => {
+      const value = getValue(item);
+      return value == null || String(value).trim() === '';
+    }).map(([label]) => label)
+  })).filter(item => item.missingFields.length > 0)
+    .filter(item => !q || (item.title || '').includes(q) || (item.author || '').includes(q));
+  const qualityCounts = qualityFields.map(([label, getValue]) => ({
+    label,
+    count: items.filter(item => {
+      const value = getValue(item);
+      return value == null || String(value).trim() === '';
+    }).length
+  }));
+  const tabs: [Tab, string][] = [];
+  if (access.canReview || canAdmin) tabs.push(['review', `صندوق المراجعة${pending.length ? ` (${pending.length})` : ''}`], ['materials', 'كل المواد']);
+  if (canManageContent) tabs.push(['content', 'إدارة المحتوى']);
+  if (canAdmin) tabs.push(['members', 'الأعضاء'], ['structure', 'الكليات والأقسام'], ['stats', 'الإحصائيات'], ['quality', 'جودة البيانات']);
+  const label = access.isSuper ? 'المدير العام' : access.best >= 3 ? 'مدير' : access.canReview ? 'مراجع' : 'مسؤول محتوى';
 
   return (
     <main className="flex-1 bg-[#F8F6F0] pb-20" dir="rtl">
@@ -221,6 +284,46 @@ export default function DashboardPage() {
                   <Link href={`/browse/${o.path}`} className="font-bold text-[#1B4D3E] hover:underline">{o.name_ar}</Link>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {tab === 'content' && canManageContent && (
+          <ContentManagerPanel access={access} roles={contentRoles} orgs={orgs} />
+        )}
+
+        {tab === 'quality' && canAdmin && (
+          <div className="space-y-5">
+            <div className="bg-[#F7F1E5] border border-[#E6DDC9] rounded-2xl p-4 text-sm text-[#5D533F] leading-7">
+              هذا تقرير مراجعة فقط. لا يصحح البيانات ولا يحذفها أو يغيّرها تلقائيًا. افتح سجل المادة وراجع المصدر الأصلي قبل اعتماد أي تعديل.
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="bg-white border rounded-2xl p-4 text-center">
+                <span className="block text-3xl font-bold text-[#1B4D3E]">{qualityItems.length}</span>
+                <span className="text-xs text-gray-500 font-bold">مواد بها حقول ناقصة</span>
+              </div>
+              {qualityCounts.map(field => (
+                <div key={field.label} className="bg-white border rounded-2xl p-4 text-center">
+                  <span className="block text-2xl font-bold text-[#8A6D1C]">{field.count}</span>
+                  <span className="text-xs text-gray-500 font-bold">ينقصها {field.label}</span>
+                </div>
+              ))}
+            </div>
+            <div className="bg-white border rounded-2xl p-4 md:p-6">
+              <h3 className="font-bold text-lg text-[#1B4D3E] mb-4">السجلات التي تحتاج مراجعة</h3>
+              <div className="space-y-3">
+                {qualityItems.slice(0, 100).map(item => (
+                  <div key={item.id} className="border-b last:border-0 pb-3 last:pb-0">
+                    <Link href={`/item/${item.id}`} className="font-bold text-[#1B4D3E] hover:underline">{item.title || 'عنوان غير مسجل'}</Link>
+                    <p className="text-xs text-gray-500 mt-1">{item.author || 'مؤلف غير مسجل'} • {item.department} • {item.collection}</p>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {item.missingFields.map((field: string) => <span key={field} className="text-[11px] rounded-full bg-amber-50 text-amber-800 border border-amber-100 px-2.5 py-1">ناقص: {field}</span>)}
+                    </div>
+                  </div>
+                ))}
+                {qualityItems.length === 0 && <p className="text-center text-gray-500 py-8">لا توجد حقول ناقصة وفق معايير الفحص الحالية.</p>}
+                {qualityItems.length > 100 && <p className="text-xs text-gray-500 pt-2">يتم عرض أول 100 سجل فقط في هذه الصفحة. استخدم البحث لتضييق القائمة.</p>}
+              </div>
             </div>
           </div>
         )}
