@@ -10,7 +10,7 @@ import { loadAccess, Access, treeSort, ITEM_SELECT, flat, ROLE_AR, STATUS_AR, AC
 import MembersPanel from '@/components/MembersPanel';
 import { ShieldAlert, Search, Trash2, CheckCircle, XCircle, Eye, Download } from 'lucide-react';
 
-type Tab = 'review' | 'materials' | 'members' | 'structure' | 'stats';
+type Tab = 'review' | 'materials' | 'members' | 'structure' | 'stats' | 'quality';
 const KIND_AR: Record<string, string> = { university: 'جامعة', faculty: 'كلية', department: 'قسم' };
 
 export default function DashboardPage() {
@@ -137,8 +137,33 @@ export default function DashboardPage() {
   const views = stats?.views ?? items.reduce((s, i) => s + (i.views || 0), 0), downloads = stats?.downloads ?? items.reduce((s, i) => s + (i.downloads || 0), 0);
   const byColl: Record<string, number> = stats?.by_collection ?? (() => { const m: Record<string, number> = {}; items.forEach(i => { m[i.collection] = (m[i.collection] || 0) + 1; }); return m; })();
   const top: any[] = stats?.top ?? [...items].sort((a, b) => b.views - a.views).slice(0, 5);
+  // Read-only metadata quality report: never edits repository records automatically.
+  const qualityFields: [string, (item: any) => unknown][] = [
+    ['العنوان', item => item.title],
+    ['المؤلف', item => item.author],
+    ['المستخلص', item => item.abstract],
+    ['الكلمات المفتاحية', item => item.keywords],
+    ['سنة النشر', item => item.date_issued],
+    ['جهة النشر', item => item.publisher],
+    ['المجموعة العلمية', item => item.collection_id],
+  ];
+  const qualityItems = items.map(item => ({
+    ...item,
+    missingFields: qualityFields.filter(([, getValue]) => {
+      const value = getValue(item);
+      return value == null || String(value).trim() === '';
+    }).map(([label]) => label)
+  })).filter(item => item.missingFields.length > 0)
+    .filter(item => !q || (item.title || '').includes(q) || (item.author || '').includes(q));
+  const qualityCounts = qualityFields.map(([label, getValue]) => ({
+    label,
+    count: items.filter(item => {
+      const value = getValue(item);
+      return value == null || String(value).trim() === '';
+    }).length
+  }));
   const tabs: [Tab, string][] = [['review', `صندوق المراجعة${pending.length ? ` (${pending.length})` : ''}`], ['materials', 'كل المواد']];
-  if (canAdmin) tabs.push(['members', 'الأعضاء'], ['structure', 'الكليات والأقسام'], ['stats', 'الإحصائيات']);
+  if (canAdmin) tabs.push(['members', 'الأعضاء'], ['structure', 'الكليات والأقسام'], ['stats', 'الإحصائيات'], ['quality', 'جودة البيانات']);
   const label = access.isSuper ? 'المدير العام' : access.best >= 3 ? 'مدير' : 'مراجع';
 
   return (
@@ -245,6 +270,42 @@ export default function DashboardPage() {
                   <Link href={`/browse/${o.path}`} className="font-bold text-[#1B4D3E] hover:underline">{o.name_ar}</Link>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {tab === 'quality' && canAdmin && (
+          <div className="space-y-5">
+            <div className="bg-[#F7F1E5] border border-[#E6DDC9] rounded-2xl p-4 text-sm text-[#5D533F] leading-7">
+              هذا تقرير مراجعة فقط. لا يصحح البيانات ولا يحذفها أو يغيّرها تلقائيًا. افتح سجل المادة وراجع المصدر الأصلي قبل اعتماد أي تعديل.
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="bg-white border rounded-2xl p-4 text-center">
+                <span className="block text-3xl font-bold text-[#1B4D3E]">{qualityItems.length}</span>
+                <span className="text-xs text-gray-500 font-bold">مواد بها حقول ناقصة</span>
+              </div>
+              {qualityCounts.map(field => (
+                <div key={field.label} className="bg-white border rounded-2xl p-4 text-center">
+                  <span className="block text-2xl font-bold text-[#8A6D1C]">{field.count}</span>
+                  <span className="text-xs text-gray-500 font-bold">ينقصها {field.label}</span>
+                </div>
+              ))}
+            </div>
+            <div className="bg-white border rounded-2xl p-4 md:p-6">
+              <h3 className="font-bold text-lg text-[#1B4D3E] mb-4">السجلات التي تحتاج مراجعة</h3>
+              <div className="space-y-3">
+                {qualityItems.slice(0, 100).map(item => (
+                  <div key={item.id} className="border-b last:border-0 pb-3 last:pb-0">
+                    <Link href={`/item/${item.id}`} className="font-bold text-[#1B4D3E] hover:underline">{item.title || 'عنوان غير مسجل'}</Link>
+                    <p className="text-xs text-gray-500 mt-1">{item.author || 'مؤلف غير مسجل'} • {item.department} • {item.collection}</p>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {item.missingFields.map((field: string) => <span key={field} className="text-[11px] rounded-full bg-amber-50 text-amber-800 border border-amber-100 px-2.5 py-1">ناقص: {field}</span>)}
+                    </div>
+                  </div>
+                ))}
+                {qualityItems.length === 0 && <p className="text-center text-gray-500 py-8">لا توجد حقول ناقصة وفق معايير الفحص الحالية.</p>}
+                {qualityItems.length > 100 && <p className="text-xs text-gray-500 pt-2">يتم عرض أول 100 سجل فقط في هذه الصفحة. استخدم البحث لتضييق القائمة.</p>}
+              </div>
             </div>
           </div>
         )}
