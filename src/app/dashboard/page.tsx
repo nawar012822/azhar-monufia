@@ -52,6 +52,7 @@ export default function DashboardPage() {
       .eq('user_id', a.userId);
     const assigned = assignedContentRoles || [];
     setContentRoles(assigned);
+    if (!a.canReview && a.best < 3 && !a.isSuper && assigned.length > 0) setTab('content');
     if (a.canReview || a.best >= 3 || a.isSuper || assigned.length > 0) {
       const { data: o } = await supabase.from('orgs').select('id,parent_id,kind,name_ar,path,sort').or(`path.eq.${ROOT_PATH},path.like.${ROOT_PATH}/%`);
       setOrgs(treeSort(o || []));
@@ -173,7 +174,8 @@ export default function DashboardPage() {
       return value == null || String(value).trim() === '';
     }).length
   }));
-  const tabs: [Tab, string][] = [['review', `صندوق المراجعة${pending.length ? ` (${pending.length})` : ''}`], ['materials', 'كل المواد']];
+  const tabs: [Tab, string][] = [];
+  if (access.canReview || canAdmin) tabs.push(['review', `صندوق المراجعة${pending.length ? ` (${pending.length})` : ''}`], ['materials', 'كل المواد']);
   if (canManageContent) tabs.push(['content', 'إدارة المحتوى']);
   if (canAdmin) tabs.push(['members', 'الأعضاء'], ['structure', 'الكليات والأقسام'], ['stats', 'الإحصائيات'], ['quality', 'جودة البيانات']);
   const label = access.isSuper ? 'المدير العام' : access.best >= 3 ? 'مدير' : access.canReview ? 'مراجع' : 'مسؤول محتوى';
@@ -284,6 +286,10 @@ export default function DashboardPage() {
               ))}
             </div>
           </div>
+        )}
+
+        {tab === 'content' && canManageContent && (
+          <ContentManagerPanel access={access} roles={contentRoles} orgs={orgs} />
         )}
 
         {tab === 'content' && canManageContent && (
