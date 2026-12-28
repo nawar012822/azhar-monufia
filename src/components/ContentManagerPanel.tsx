@@ -13,6 +13,7 @@ type Entry = {
   featured: boolean; entry_data: Record<string, any>; status: string;
   published_at: string | null; created_by: string; updated_at: string;
 };
+type ContentEvent = { id: number; content_id: string; section_key: string; org_id: number; actor_id: string | null; event_type: string; old_status: string | null; new_status: string | null; title: string; created_at: string };
 type Form = {
   title: string; summary: string; category: string; source_name: string;
   source_url: string; language: string; extra: string; access: string; featured: boolean; status: string;
@@ -23,6 +24,7 @@ const SECTIONS = [
   { key: 'dictionary', label: 'قاموس المصطلحات', icon: BookA },
 ] as const;
 const STATUS_LABEL: Record<string, string> = { draft: 'مسودة', review: 'بانتظار المراجعة', published: 'منشور', archived: 'مؤرشف' };
+const EVENT_LABEL: Record<string, string> = { created: 'إنشاء مسودة', updated: 'تعديل', submitted_for_review: 'إرسال للمراجعة', published: 'نشر', unpublished: 'إلغاء النشر', archived: 'أرشفة', deleted: 'حذف' };
 const ROLE_RANK: Record<string, number> = { editor: 1, publisher: 2, manager: 3 };
 const EMPTY: Form = { title: '', summary: '', category: '', source_name: '', source_url: '', language: '', extra: '', access: 'مفتوح', featured: false, status: 'draft' };
 
@@ -30,6 +32,7 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
   const [section, setSection] = useState<string>(access.isSuper ? 'news' : roles[0]?.section_key || 'news');
   const [scope, setScope] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [events, setEvents] = useState<ContentEvent[]>([]);
   const [form, setForm] = useState<Form>(EMPTY);
   const [editing, setEditing] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -81,14 +84,24 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
   const load = async () => {
     if (!scope || !section || visibleScopeIds.length === 0) { setEntries([]); return; }
     setLoading(true);
-    const { data, error } = await supabase.from('section_content')
-      .select('id,section_key,org_id,title,summary,category,source_name,source_url,language,featured,entry_data,status,published_at,created_by,updated_at')
-      .eq('section_key', section)
-      .in('org_id', visibleScopeIds)
-      .order('updated_at', { ascending: false })
-      .limit(200);
-    if (error) setMessage({ text: 'تعذر تحميل المحتوى: ' + error.message, ok: false });
-    else setEntries((data || []) as Entry[]);
+    const [contentResult, eventsResult] = await Promise.all([
+      supabase.from('section_content')
+        .select('id,section_key,org_id,title,summary,category,source_name,source_url,language,featured,entry_data,status,published_at,created_by,updated_at')
+        .eq('section_key', section)
+        .in('org_id', visibleScopeIds)
+        .order('updated_at', { ascending: false })
+        .limit(200),
+      supabase.from('section_content_events')
+        .select('id,content_id,section_key,org_id,actor_id,event_type,old_status,new_status,title,created_at')
+        .eq('section_key', section)
+        .in('org_id', visibleScopeIds)
+        .order('created_at', { ascending: false })
+        .limit(50)
+    ]);
+    if (contentResult.error) setMessage({ text: 'تعذر تحميل المحتوى: ' + contentResult.error.message, ok: false });
+    else setEntries((contentResult.data || []) as Entry[]);
+    if (eventsResult.error) setMessage({ text: 'تعذر تحميل سجل النشاط: ' + eventsResult.error.message, ok: false });
+    else setEvents((eventsResult.data || []) as ContentEvent[]);
     setLoading(false);
   };
   useEffect(() => { void load(); }, [section, scope, visibleScopeIds.join(',')]);
@@ -266,6 +279,28 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
               </div>
             </article>
           )) : <p className="bg-white border rounded-xl p-8 text-center text-gray-500">لا يوجد محتوى في هذا النطاق حتى الآن.</p>}
+      <section className="space-y-3 pt-3">
+        <div className="flex items-center justify-between">
+          <h3 className="font-bold text-lg text-[#1B4D3E]">سجل نشاط القسم</h3>
+          <span className="text-xs text-gray-500">آخر {events.length} عملية</span>
+        </div>
+        {events.length ? (
+          <div className="bg-white border rounded-2xl divide-y">
+            {events.map(event => (
+              <div key={event.id} className="p-3 md:p-4 flex flex-col md:flex-row md:items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-bold text-sm text-gray-800">{EVENT_LABEL[event.event_type] || event.event_type} — {event.title}</p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    {event.actor_id === access.userId ? 'بواسطة: أنت' : event.actor_id ? `بواسطة مستخدم · ${event.actor_id.slice(0,8)}` : 'بواسطة النظام'}
+                    {' • '}{orgs.find(o => o.id === event.org_id)?.name_ar || 'نطاق غير معروف'}
+                  </p>
+                </div>
+                <time className="text-xs text-gray-400 shrink-0" dateTime={event.created_at}>{new Date(event.created_at).toLocaleString('ar-EG')}</time>
+              </div>
+            ))}
+          </div>
+        ) : <p className="bg-white border rounded-xl p-5 text-center text-gray-500 text-sm">لا توجد عمليات مسجلة لهذا النطاق حتى الآن.</p>}
+      </section>
       </div>
     </div>
   );
