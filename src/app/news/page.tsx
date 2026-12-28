@@ -1,19 +1,44 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, CalendarDays, ExternalLink, Newspaper, Search } from 'lucide-react';
 import { NEWS, NEWS_CATEGORIES } from '@/lib/content/news';
+import { supabase } from '@/lib/supabase';
 
 const dateAr = (value: string) => new Date(value + 'T12:00:00').toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
 
 export default function NewsPage() {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
-  const items = useMemo(() => NEWS.filter((item) => {
+  const [editorialNews, setEditorialNews] = useState<any[]>([]);
+  useEffect(() => {
+    let active = true;
+    void supabase.from('section_content')
+      .select('id,title,summary,category,source_name,source_url,language,featured,published_at')
+      .eq('section_key', 'news').eq('status', 'published')
+      .order('published_at', { ascending: false }).limit(200)
+      .then(({ data }) => {
+        if (active && data) setEditorialNews(data.map((row: any) => ({
+          id: row.id,
+          title: row.title,
+          summary: row.summary,
+          category: row.category,
+          publishedAt: String(row.published_at || '').slice(0,10),
+          source: row.source_name,
+          sourceUrl: row.source_url,
+          language: row.language === 'en' ? 'en' : 'ar',
+          featured: row.featured
+        })));
+      });
+    return () => { active = false; };
+  }, []);
+  const allNews = useMemo(() => [...editorialNews, ...NEWS].filter((item, index, list) => list.findIndex(x => x.id === item.id) === index), [editorialNews]);
+  const categories = useMemo(() => Array.from(new Set([...NEWS_CATEGORIES, ...editorialNews.map((item: any) => item.category).filter(Boolean)])), [editorialNews]);
+  const items = useMemo(() => allNews.filter((item) => {
     const text = (item.title + ' ' + item.summary + ' ' + item.source).toLowerCase();
     return (!query || text.includes(query.trim().toLowerCase())) && (!category || item.category === category);
-  }).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)), [query, category]);
+  }).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)), [allNews, query, category]);
 
   return (
     <main className="flex-1 bg-[#F8F6F0] py-10 px-4" dir="rtl">
@@ -35,13 +60,13 @@ export default function NewsPage() {
           </label>
           <select aria-label="تصنيف الأخبار" value={category} onChange={e=>setCategory(e.target.value)} className="w-full p-3 border rounded-xl bg-white">
             <option value="">كل التصنيفات</option>
-            {NEWS_CATEGORIES.map(c=><option key={c} value={c}>{c}</option>)}
+            {categories.map(c=><option key={c} value={c}>{c}</option>)}
           </select>
         </div>
 
         <div className="flex items-center justify-between mb-4 text-sm text-gray-500">
           <span>عدد الأخبار: {items.length}</span>
-          <span>آخر تحديث للمحتوى: 28 ديسمبر 2026</span>
+          <span>آخر تحديث: محتوى تحريري مراجع</span>
         </div>
 
         <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-5">
