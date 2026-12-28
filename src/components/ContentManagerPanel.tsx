@@ -15,7 +15,7 @@ type Entry = {
 };
 type Form = {
   title: string; summary: string; category: string; source_name: string;
-  source_url: string; language: string; extra: string; featured: boolean; status: string;
+  source_url: string; language: string; extra: string; access: string; featured: boolean; status: string;
 };
 const SECTIONS = [
   { key: 'news', label: 'الأخبار', icon: Newspaper },
@@ -24,7 +24,7 @@ const SECTIONS = [
 ] as const;
 const STATUS_LABEL: Record<string, string> = { draft: 'مسودة', review: 'بانتظار المراجعة', published: 'منشور', archived: 'مؤرشف' };
 const ROLE_RANK: Record<string, number> = { editor: 1, publisher: 2, manager: 3 };
-const EMPTY: Form = { title: '', summary: '', category: '', source_name: '', source_url: '', language: '', extra: '', featured: false, status: 'draft' };
+const EMPTY: Form = { title: '', summary: '', category: '', source_name: '', source_url: '', language: '', extra: '', access: 'مفتوح', featured: false, status: 'draft' };
 
 export default function ContentManagerPanel({ access, roles, orgs }: { access: Access; roles: RoleRow[]; orgs: OrgRow[] }) {
   const [section, setSection] = useState<string>(access.isSuper ? 'news' : roles[0]?.section_key || 'news');
@@ -104,6 +104,7 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
       source_url: entry.source_url || '',
       language: section === 'dictionary' ? String(entry.entry_data?.termEn || '') : entry.language || '',
       extra,
+      access: String(entry.entry_data?.access || 'مفتوح'),
       featured: !!entry.featured,
       status: entry.status || 'draft',
     });
@@ -119,11 +120,12 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
       setMessage({ text: 'رابط المصدر يجب أن يبدأ بـ https:// أو http://', ok: false });
       return;
     }
+    if (!access.userId) { setMessage({ text: 'يجب تسجيل الدخول أولًا.', ok: false }); return; }
     const payload = section === 'resources'
-      ? { note: form.extra, access: form.language || 'مفتوح' }
+      ? { note: form.extra, access: form.access }
       : section === 'dictionary'
-        ? { termEn: form.language }
-        : {};
+        ? { termEn: form.extra }
+        : { featured: form.featured };
     const status = canPublish ? form.status : (form.status === 'review' ? 'review' : 'draft');
     const values = {
       section_key: section,
@@ -154,6 +156,8 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
     setForm(EMPTY);
     await load();
   };
+
+  const mayEdit = (entry: Entry) => canPublish || (entry.created_by === access.userId && ['draft','review'].includes(entry.status));
 
   const remove = async (entry: Entry) => {
     if (!canDelete || !confirm('حذف هذا المحتوى نهائيًا؟')) return;
@@ -205,7 +209,7 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
           <label className="block text-sm font-bold text-gray-700">{section === 'dictionary' ? 'المصطلح بالعربية' : 'العنوان'}
             <input value={form.title} onChange={e => setField('title',e.target.value)} maxLength={500} className="mt-1 w-full border rounded-xl p-3 font-normal" required/>
           </label>
-          {section === 'dictionary' && <label className="block text-sm font-bold text-gray-700">المصطلح بالإنجليزية<input value={form.language} onChange={e=>setField('language',e.target.value)} className="mt-1 w-full border rounded-xl p-3 font-normal" /></label>}
+          {section === 'dictionary' && <label className="block text-sm font-bold text-gray-700">المصطلح بالإنجليزية<input value={form.extra} onChange={e=>setField('extra',e.target.value)} className="mt-1 w-full border rounded-xl p-3 font-normal" /></label>}
           <label className="block text-sm font-bold text-gray-700">{section === 'news' ? 'ملخص الخبر' : section === 'resources' ? 'وصف المورد' : 'التعريف'}
             <textarea value={form.summary} onChange={e=>setField('summary',e.target.value)} rows={4} className="mt-1 w-full border rounded-xl p-3 font-normal" />
           </label>
@@ -216,7 +220,7 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
           {section !== 'dictionary' && <label className="block text-sm font-bold text-gray-700">{section === 'news' ? 'مصدر الخبر' : 'الجهة المقدمة'}<input value={form.source_name} onChange={e=>setField('source_name',e.target.value)} className="mt-1 w-full border rounded-xl p-3 font-normal"/></label>}
           <label className="block text-sm font-bold text-gray-700">رابط المصدر الأصلي<input type="url" dir="ltr" value={form.source_url} onChange={e=>setField('source_url',e.target.value)} className="mt-1 w-full border rounded-xl p-3 font-normal"/></label>
           {section === 'resources' && <div className="grid md:grid-cols-2 gap-3">
-            <label className="block text-sm font-bold text-gray-700">مستوى الإتاحة<input value={form.language} onChange={e=>setField('language',e.target.value)} placeholder="مفتوح / مجاني مع تسجيل / قد يتطلب اشتراكًا" className="mt-1 w-full border rounded-xl p-3 font-normal"/></label>
+            <label className="block text-sm font-bold text-gray-700">مستوى الإتاحة<input value={form.access} onChange={e=>setField('access',e.target.value)} placeholder="مفتوح / مجاني مع تسجيل / قد يتطلب اشتراكًا" className="mt-1 w-full border rounded-xl p-3 font-normal"/></label>
             <label className="block text-sm font-bold text-gray-700">ملاحظة<input value={form.extra} onChange={e=>setField('extra',e.target.value)} className="mt-1 w-full border rounded-xl p-3 font-normal"/></label>
           </div>}
           {section === 'news' && <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={form.featured} onChange={e=>setField('featured',e.target.checked)}/> خبر مختار</label>}
@@ -244,7 +248,7 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
                 <p className="text-xs text-gray-400 mt-2">{entry.category} • {orgs.find(o=>o.id===entry.org_id)?.name_ar || ''}</p>
               </div>
               <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                <button type="button" onClick={()=>startEdit(entry)} className="border rounded-lg px-3 py-2 text-sm font-bold flex items-center gap-1"><Pencil className="w-3.5 h-3.5"/> تعديل</button>
+                {mayEdit(entry) && <button type="button" onClick={()=>startEdit(entry)} className="border rounded-lg px-3 py-2 text-sm font-bold flex items-center gap-1"><Pencil className="w-3.5 h-3.5"/> تعديل</button>}
                 {canPublish && entry.status !== 'published' && <button type="button" onClick={()=>publish(entry,'published')} className="bg-green-700 text-white rounded-lg px-3 py-2 text-sm font-bold">نشر</button>}
                 {canPublish && entry.status === 'published' && <button type="button" onClick={()=>publish(entry,'draft')} className="border rounded-lg px-3 py-2 text-sm font-bold">إلغاء النشر</button>}
                 {canDelete && <button type="button" onClick={()=>remove(entry)} className="text-red-600 border border-red-100 rounded-lg px-3 py-2 text-sm font-bold"><Trash2 className="w-4 h-4"/></button>}
