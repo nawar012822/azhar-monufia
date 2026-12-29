@@ -76,6 +76,10 @@ export async function POST(req: Request) {
     const { data: authData, error: authError } = await sb.auth.getUser(bearer[1]);
     if (authError || !authData.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
     userId = authData.user.id;
+    const { data: downloadBlocked, error: downloadBlockError } = await sb.rpc('blocked', { p_kind: 'download' });
+    if (downloadBlockError || downloadBlocked === true) {
+      return NextResponse.json({ error: 'download not permitted' }, { status: 403 });
+    }
   }
 
   // RLS on item_files is the authoritative gate for public, restricted, owner and moderator access.

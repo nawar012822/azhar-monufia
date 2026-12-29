@@ -17,7 +17,7 @@ type RolePermissionRow = {
 
 const ACTIVE_PERMISSIONS = new Set([
   'orgs.view','orgs.create','orgs.update','orgs.archive','orgs.restore','orgs.delete',
-  'collections.view','collections.manage',
+  'collections.manage','analytics.view',
   'items.view_all','items.create','items.update_own','items.review','items.approve','items.reject','items.update','items.delete',
   'members.view','members.assign_role','members.revoke_role','members.manage_permissions',
   'content.news.view','content.news.create','content.news.update','content.news.review','content.news.publish','content.news.archive','content.news.delete',

@@ -78,8 +78,8 @@ export default function DashboardPage() {
     if (!item || !access) return;
     const required = status === 'approved' ? 'items.approve' : status === 'rejected' ? 'items.reject' : 'items.update';
     if (!hasPermissionAtScope(access, item.org_id, required)) { notify('ليس لديك صلاحية لتغيير حالة هذه المادة في هذا النطاق.'); return; }
-    const { error } = await supabase.from('items').update({ status }).eq('id', id);
-    if (error) return notify('تعذر تحديث المادة: ' + error.message);
+    const { error } = await supabase.rpc('set_item_status', { p_item: id, p_status: status });
+    if (error) return notify('تعذر تغيير حالة المادة: ' + error.message);
     setItems(current => current.map(i => i.id === id ? { ...i, status } : i));
   };
   const setAccessLevel = async (id: number, level: string) => {
@@ -214,14 +214,11 @@ export default function DashboardPage() {
                 <Link href={`/item/${i.id}`} className="text-xl font-bold text-[#1B4D3E] hover:underline">{i.title}</Link>
                 <p className="text-sm text-gray-500 mb-4">{i.author} • {i.department} • {i.collection}</p>
                 <div className="grid grid-cols-2 gap-3 mb-4">
-                  {(hasPermissionAtScope(access, i.org_id, 'items.update') || hasPermissionAtScope(access, i.org_id, 'items.approve') || hasPermissionAtScope(access, i.org_id, 'items.reject')) && <div>
+                  {hasPermissionAtScope(access, i.org_id, 'items.update') && <div>
                     <label className="text-xs text-gray-500 mb-1 block">حالة النشر</label>
                     <select aria-label="الحالة" value={i.status} onChange={e => setStatus(i.id, e.target.value)} className="w-full p-2 border rounded-lg bg-gray-50 text-sm">
-                      {Object.entries(STATUS_AR).filter(([key]) => key === 'approved'
-                        ? hasPermissionAtScope(access, i.org_id, 'items.approve')
-                        : key === 'rejected'
-                          ? hasPermissionAtScope(access, i.org_id, 'items.reject')
-                          : hasPermissionAtScope(access, i.org_id, 'items.update')).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      {Object.entries(STATUS_AR).filter(([key]) => key !== 'approved' && key !== 'rejected')
+                        .map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                     </select>
                   </div>}
                   {hasPermissionAtScope(access, i.org_id, 'items.update') && <div>
