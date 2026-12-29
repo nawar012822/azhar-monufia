@@ -177,9 +177,9 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
       </div>
       <p className="text-sm text-gray-500">{isSuper ? `كل المسجلين في الموقع: ${total.toLocaleString('ar-EG')}` : `الأشخاص في نطاقك: ${total.toLocaleString('ar-EG')}`}. الشخص لازم يسجّل بحساب جديد في الموقع الأول عشان يظهر هنا.</p>
 
-      {assignScopes.length > 0 && (
+      {(assignScopes.length > 0 || permissionScopes.length > 0) && (
         <form onSubmit={addByEmail} className="bg-white p-4 rounded-2xl border flex gap-2">
-          <input type="email" dir="ltr" required value={email} onChange={e => setEmail(e.target.value)} placeholder="إيميل شخص مسجّل لإضافة صلاحية له" className="flex-1 p-3 border rounded-xl" />
+          <input type="email" dir="ltr" required value={email} onChange={e => setEmail(e.target.value)} placeholder={assignScopes.length > 0 ? 'إيميل شخص مسجّل لإضافة دور أو صلاحية له' : 'إيميل شخص مسجّل لتخصيص صلاحياته'} className="flex-1 p-3 border rounded-xl" />
           <button className="bg-[#1B4D3E] text-white px-5 rounded-xl font-bold">بحث</button>
         </form>
       )}
@@ -213,7 +213,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                       <p className="text-sm text-gray-600">{u.id === access.userId ? 'مينفعش تغيّر صلاحياتك بنفسك.' : 'مدير عام: صاحب الموقع فقط هو اللي يغيّر صلاحياته.'}</p>
                     ) : (
                       <>
-                        <div>
+                        {(assignScopes.length > 0 || revokeScopes.length > 0 || isSuper) && <div>
                           <p className="font-bold text-gray-800 mb-2">الدور</p>
                           {u.roles.length > 0 && (
                             <div className="flex flex-wrap gap-2 mb-3">
@@ -242,7 +242,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                             <button type="button" disabled={role !== 'member' && role !== 'super' && (!scope || !hasPermissionAtScope(access,Number(scope),'members.assign_role'))} onClick={() => saveRole(u)} className="bg-[#1B4D3E] text-white px-6 py-3 rounded-xl font-bold hover:bg-[#153d31] disabled:opacity-40">حفظ الدور</button>
                           </div>
                           {role === 'member' && <p className="text-xs text-gray-500 mt-2">هيشيل كل أدواره ويفضل يعرض ويحمّل بس.</p>}
-                        </div>
+                        </div>}
 
                         {assignScopes.length > 0 && <div className="space-y-3 border-t pt-4">
                           <div>
