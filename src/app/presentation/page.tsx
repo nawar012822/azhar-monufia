@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
-  Activity, ArrowLeft, ArrowRight, ArrowUpRight, BookA, BookOpen, Bookmark,
+  Activity, ArrowLeft, ArrowRight, ArrowUpRight, BookA, BookOpen, Bookmark, Building2,
   Check, CheckCircle2, ChevronDown, Database, Download, Eye, FileCheck2,
   FileText, FolderTree, Gauge, GraduationCap, HardDrive, Heart, Home,
   LibraryBig, LockKeyhole, Mail, MessageCircle, Network, Newspaper, Rss,
