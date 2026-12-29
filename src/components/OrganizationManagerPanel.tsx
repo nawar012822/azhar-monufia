@@ -37,7 +37,7 @@ export default function OrganizationManagerPanel({
     const parent = active.find(o=>o.id===Number(parentId));
     if (!parent) return flash('تعذر تحديد الجهة الأعلى أو أنها مؤرشفة.');
     const kind = parent.kind==='university'?'faculty':'department';
-    const valueSlug = slugify(slug) || \`org-\${Date.now().toString(36)}\`;
+    const valueSlug = slugify(slug) || `org-${Date.now().toString(36)}`;
     setSaving(true);
     const {data,error}=await supabase.from('orgs')
       .insert({parent_id:Number(parentId),slug:valueSlug,name_ar:nameAr.trim(),kind})
@@ -69,25 +69,25 @@ export default function OrganizationManagerPanel({
   };
 
   const archive=async(org:Org)=>{
-    if(!window.confirm(\`أرشفة «\${org.name_ar}» وكل الأقسام التابعة لها؟ لن تُحذف أي مادة أو ملف؛ ستختفي من التصفح العام ويمكن استعادتها.\`))return;
+    if(!window.confirm(`أرشفة «${org.name_ar}» وكل الأقسام التابعة لها؟ لن تُحذف أي مادة أو ملف؛ ستختفي من التصفح العام ويمكن استعادتها.`))return;
     setBusy(org.id);
     const {data,error}=await supabase.rpc('archive_org',{p_org:org.id,p_reason:'أرشفة من مركز إدارة الموقع'});
     setBusy(null);
     if(error)return flash('تعذرت الأرشفة: '+error.message);
-    flash(\`تمت أرشفة الجهة والجهات التابعة. عدد السجلات: \${data??0}.\`);onRefresh();
+    flash(`تمت أرشفة الجهة والجهات التابعة. عدد السجلات: ${data??0}.`);onRefresh();
   };
 
   const restore=async(org:Org)=>{
-    if(!window.confirm(\`استعادة «\${org.name_ar}» وكل الأقسام التابعة لها وإظهارها مجددًا؟\`))return;
+    if(!window.confirm(`استعادة «${org.name_ar}» وكل الأقسام التابعة لها وإظهارها مجددًا؟`))return;
     setBusy(org.id);
     const {data,error}=await supabase.rpc('restore_org',{p_org:org.id});
     setBusy(null);
     if(error)return flash('تعذرت الاستعادة: '+error.message);
-    flash(\`تمت استعادة الجهة. عدد السجلات المستعادة: \${data??0}.\`);onRefresh();
+    flash(`تمت استعادة الجهة. عدد السجلات المستعادة: ${data??0}.`);onRefresh();
   };
 
   const hardDelete=async(org:Org)=>{
-    const confirmation=window.prompt(\`الحذف النهائي لا يمكن التراجع عنه. لن ينجح إلا إذا كانت الجهة فارغة تمامًا. اكتب اسم الجهة كما هو للتأكيد:\`);
+    const confirmation=window.prompt(`الحذف النهائي لا يمكن التراجع عنه. لن ينجح إلا إذا كانت الجهة فارغة تمامًا. اكتب اسم الجهة كما هو للتأكيد:`);
     if(confirmation!==org.name_ar)return flash('لم يتم الحذف؛ نص التأكيد غير مطابق.');
     setBusy(org.id);
     const {error}=await supabase.rpc('delete_org_safely',{p_org:org.id});
@@ -99,7 +99,7 @@ export default function OrganizationManagerPanel({
   const renderOrg=(org:Org)=>{
     const isEditing=editing===org.id;
     return (
-      <div key={org.id} style={{paddingRight:\`\${Math.max(0,org.path.split('/').length-1)*18}px\`}} className="rounded-xl border bg-white p-3">
+      <div key={org.id} style={{paddingRight:`${Math.max(0,org.path.split('/').length-1)*18}px`}} className="rounded-xl border bg-white p-3">
         {isEditing?(
           <div className="grid gap-2 md:grid-cols-3">
             <input value={editName} onChange={e=>setEditName(e.target.value)} placeholder="الاسم بالعربية" className="rounded-lg border p-2 text-sm"/>
@@ -115,7 +115,7 @@ export default function OrganizationManagerPanel({
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded bg-gray-100 px-2 py-1 text-[10px] font-bold">{KIND_AR[org.kind]||org.kind}</span>
-                <a href={\`/browse/\${org.path}\`} target="_blank" rel="noreferrer" className="font-bold text-[#1B4D3E] hover:underline">{org.name_ar}</a>
+                <a href={`/browse/${org.path}`} target="_blank" rel="noreferrer" className="font-bold text-[#1B4D3E] hover:underline">{org.name_ar}</a>
               </div>
               <p className="mt-1 text-[10px] text-gray-400" dir="ltr">{org.path}</p>
             </div>
