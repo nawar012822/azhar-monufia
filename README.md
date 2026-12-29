@@ -33,3 +33,7 @@ Data now lives in the `repo` schema (university > faculty > department > sub-dep
 - Paths: `/browse/<university>/<faculty>/<department>/...`. Settings: `NEXT_PUBLIC_ROOT_PATH`, `NEXT_PUBLIC_FACULTY_PATH`.
 - Verified against the live database: public pages, browse, search, item pages. Not verified in a browser: sign-in flows,
   upload through the Storage API, admin screens (only compiled and checked with role simulations in SQL).
+
+## In-site presentation route
+
+The temporary `/presentation` page and its navigation entry have been removed from the website. The institutional presentation is maintained separately as an offline PowerPoint/PDF document.
