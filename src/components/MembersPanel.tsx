@@ -99,6 +99,10 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
   const scopeOptions = scopeOptionsForRole(role);
 
   useEffect(() => {
+    if (!roleOptions.some(([key]) => key === role) && roleOptions[0]) setRole(roleOptions[0][0]);
+  }, [roleOptions, role]);
+
+  useEffect(() => {
     if ((!scope || !scopeOptions.some(o => String(o.id) === scope)) && scopeOptions[0]) setScope(String(scopeOptions[0].id));
     if (scopeOptions.length === 0 && scope) setScope('');
   }, [scopeOptions, scope]);
@@ -150,7 +154,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
     const { error } = await supabase.rpc(fn, args);
     if (error) {
       const m = error.message;
-      setMsg({ ok: false, t: m.includes('owner') ? 'صاحب الموقع لا يمكن تغيير صلاحياته.' : m.includes('last administrator') ? 'لازم يفضل مدير واحد على الأقل.' : m.includes('give the person a role') ? 'أعطِ الشخص دور (رافع مواد أو أكثر) الأول.' : 'تعذر الحفظ: ' + m });
+      setMsg({ ok: false, t: m.includes('must retain at least one owner') ? 'لازم يفضل مالك واحد على الأقل للمنصة.' : m.includes('owner') ? 'صلاحيات المالك لا تُعدّل من شاشة الأدوار العادية.' : m.includes('last administrator') ? 'لازم يفضل مدير واحد على الأقل في هذا النطاق.' : m.includes('give the person a role') ? 'أعطِ الشخص دورًا مناسبًا أولًا.' : 'تعذر الحفظ: ' + m });
     } else setMsg({ ok: true, t: ok });
     await Promise.all([load(), loadLeadership()]);
     setTimeout(() => setMsg(null), 5000);
