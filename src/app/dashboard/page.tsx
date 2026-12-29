@@ -39,7 +39,7 @@ export default function DashboardPage() {
 
   const [stats, setStats] = useState<any>(null);
   const [contentRoles, setContentRoles] = useState<{ org_id: number; section_key: string; role: string }[]>([]);
-  const canManageContent = !!access && (access.isSuper || contentRoles.length > 0);
+  const canManageContent = !!access && (access.isOwner || contentRoles.length > 0);
   const load = async () => {
     const a = await loadAccess(supabase);
     if (!a.userId) { router.push('/login'); return; }
@@ -141,7 +141,7 @@ export default function DashboardPage() {
   if (access.canViewStats) tabs.push(['stats', 'الإحصائيات']);
   if (access.canViewAllItems) tabs.push(['quality', 'جودة البيانات']);
   if (access.isOwner) tabs.push(['control', 'مركز تحكم المالك']);
-  const label = access.isSuper ? 'المدير العام' : access.best >= 3 ? 'مدير' : access.canReview ? 'مراجع' : 'مسؤول محتوى';
+  const label = access.isOwner ? 'صاحب الموقع' : access.isSuper ? 'مدير عام' : access.best >= 3 ? 'مدير' : access.canReview ? 'مراجع' : 'مسؤول محتوى';
 
   return (
     <main className="flex-1 bg-[#F8F6F0] pb-20" dir="rtl">
