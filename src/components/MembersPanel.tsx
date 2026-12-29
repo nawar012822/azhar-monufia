@@ -26,11 +26,11 @@ const SECTION_ROLE_LABEL: Record<string, string> = {
 };
 
 const ROLE_OPTIONS: [string, string, string][] = [
-  ['member', 'عضو عادي', 'يعرض ويحمّل فقط'],
-  ['uploader', 'رافع مواد', 'يرفع كتب، وتُراجع قبل النشر'],
-  ['moderator', 'مراجع', 'يراجع وينشر مواد القسم'],
-  ['admin', 'مدير', 'يدير القسم أو الكلية وناسها'],
-  ['super', 'مدير عام', 'كل الصلاحيات على كل الجامعة'],
+  ['member', 'عضو عادي', 'يستخدم الموقع ويطّلع على المواد المتاحة للعامة.'],
+  ['uploader', 'رافع مواد', 'يرفع المواد العلمية ويعدّل إيداعاته فقط؛ وتظل المواد قيد المراجعة قبل النشر.'],
+  ['moderator', 'مراجع', 'يراجع الإيداعات في النطاق المحدد ويعتمدها أو يرفضها؛ لا يرفع ولا يعدّل بيانات المواد.'],
+  ['admin', 'مدير كلية أو قسم', 'يدير المواد والأعضاء والتصنيفات والإحصائيات داخل نطاق الكلية أو القسم المخصص له.'],
+  ['super', 'مدير عام', 'إدارة عامة على مستوى الجامعة؛ تعيينه وإلغاؤه للمالك فقط.'],
 ];
 
 function Switch({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
@@ -235,7 +235,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                           )}
                           <div className="flex flex-col md:flex-row gap-2">
                             <select aria-label="الدور" value={role} onChange={e => setRole(e.target.value)} className="p-3 border rounded-xl bg-white flex-1">
-                              {roleOptions.map(([k, n, h]) => <option key={k} value={k}>{n} — {h}</option>)}
+                              {roleOptions.map(([k, n, h]) => <option key={k} value={k}>{n}</option>)}
                             </select>
                             {['uploader', 'moderator', 'admin'].includes(role) && (
                               <select aria-label="النطاق" value={scope} onChange={e => setScope(e.target.value)} className="p-3 border rounded-xl bg-white flex-1">
@@ -244,7 +244,11 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                             )}
                             <button type="button" disabled={role !== 'member' && role !== 'super' && (!scope || !hasPermissionAtScope(access,Number(scope),'members.assign_role'))} onClick={() => saveRole(u)} className="bg-[#1B4D3E] text-white px-6 py-3 rounded-xl font-bold hover:bg-[#153d31] disabled:opacity-40">حفظ الدور</button>
                           </div>
-                          {role === 'member' && <p className="text-xs text-gray-500 mt-2">هيشيل كل أدواره ويفضل يعرض ويحمّل بس.</p>}
+                          <p className="mt-2 rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs leading-6 text-emerald-900">
+                            {roleOptions.find(([key]) => key === role)?.[2] || 'اختر الدور المناسب للشخص.'}
+                            {['uploader', 'moderator', 'admin'].includes(role) && ' تسري الصلاحيات على النطاق المختار، وتشمل الأقسام التابعة له وفق إعدادات الموقع.'}
+                          </p>
+                          {role === 'member' && <p className="text-xs text-gray-500 mt-2">سيؤدي ذلك إلى إزالة أدواره في النطاقات، مع بقائه عضوًا عاديًا.</p>}
                         </div>}
 
                         {assignScopes.length > 0 && <div className="space-y-3 border-t pt-4">
