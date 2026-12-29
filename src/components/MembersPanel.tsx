@@ -262,8 +262,8 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                           </div>
                         </div>
 
-                        {iAmOwner && !u.is_owner && (
-                          <UserPermissionsPanel userId={u.id} orgs={orgs} />
+                        {(iAmOwner || access.canManagePermissions) && !u.is_owner && (
+                          <UserPermissionsPanel userId={u.id} orgs={scopes} />
                         )}
 
                         {isSuper && (
