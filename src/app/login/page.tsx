@@ -18,7 +18,8 @@ export default function LoginPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (CAPTCHA_SITE_KEY && !captcha) { setErrorMsg('أكمل اختبار التحقق أولا.'); return; }
+    if (!CAPTCHA_SITE_KEY) { setErrorMsg('خدمة التحقق الأمني غير مهيأة لهذه النسخة. أبلغ إدارة الموقع.'); return; }
+    if (!captcha) { setErrorMsg('أكمل اختبار التحقق الأمني الظاهر أسفل النموذج أولًا.'); return; }
     setLoading(true);
     setErrorMsg('');
 
@@ -27,7 +28,7 @@ export default function LoginPage() {
       const result = await supabase.auth.signInWithPassword({
         email: form.email,
         password: form.password,
-        options: captcha ? { captchaToken: captcha } : undefined,
+        options: { captchaToken: captcha },
       });
       authError = result.error;
     } catch (err) {

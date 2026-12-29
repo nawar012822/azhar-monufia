@@ -8,13 +8,18 @@ import { supabase } from '@/lib/supabase';
 import Captcha, { CAPTCHA_SITE_KEY } from '@/components/Captcha';
 import { notify } from '@/lib/notify';
 
-function friendly(e: { message: string; status?: number }) {
-  const m = (e.message || '').toLowerCase();
-  if (e.status === 429 || m.includes('rate limit') || m.includes('seconds')) return 'محاولات كثيرة، انتظر قليلًا ثم حاول مرة أخرى.';
+function friendly(e: unknown) {
+  const err = e as { message?: string; status?: number };
+  const m = String(err?.message || '').toLowerCase();
+  if (err?.status === 429 || m.includes('rate limit') || m.includes('seconds')) return 'محاولات كثيرة، انتظر قليلًا ثم حاول مرة أخرى.';
+  if (m.includes('captcha') || m.includes('turnstile')) return 'اختبار التحقق الأمني لم يكتمل. أعد إظهاره ثم حاول مرة أخرى.';
   if (m.includes('same') && m.includes('password')) return 'اختر كلمة مرور مختلفة عن القديمة.';
   if (m.includes('password')) return 'كلمة المرور ضعيفة: استخدم ٨ أحرف على الأقل.';
+  if (m.includes('fetch') || m.includes('network') || m.includes('timeout')) return 'تعذّر الاتصال بخدمة الحسابات. افحص الإنترنت وحاول مرة أخرى.';
   return 'تعذّر تنفيذ الطلب الآن، حاول لاحقًا.';
 }
+
+
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
@@ -31,30 +36,43 @@ export default function ForgotPasswordPage() {
 
   const send = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (cool > 0) return;
-    if (CAPTCHA_SITE_KEY && !captcha) { setErr('أكمل اختبار التحقق أولا.'); return; }
-    setLoading(true); setErr('');
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), captcha ? { captchaToken: captcha } : undefined);
-    setCk(k => k + 1);
-    setLoading(false);
-    if (error) { setErr(friendly(error)); return; }
-    // The same answer is shown whether or not the email exists (no account probing).
-    setStep('code'); setCool(60);
+    if (cool > 0 || loading) return;
+    if (!CAPTCHA_SITE_KEY) { setErr('خدمة التحقق الأمني غير مهيأة لهذه النسخة. أبلغ إدارة الموقع.'); return; }
+    if (!captcha) { setErr('أكمل اختبار التحقق الأمني الظاهر أعلى النموذج أولًا.'); return; }
+    setLoading(true);
+    setErr('');
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { captchaToken: captcha });
+      setCk(k => k + 1);
+      if (error) { setErr(friendly(error)); return; }
+      // Keep the same response whether or not the email exists (no account probing).
+      setStep('code');
+      setCool(60);
+    } catch (error) {
+      setErr(friendly(error));
+    } finally {
+      setLoading(false);
+    }
   };
-
   const reset = async (e: React.FormEvent) => {
     e.preventDefault();
     if (pw.length < 8) { setErr('كلمة المرور لازم تكون ٨ أحرف على الأقل.'); return; }
-    setLoading(true); setErr('');
-    const v = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'recovery' });
-    if (v.error) { setErr('الكود غير صحيح أو انتهت صلاحيته.'); setLoading(false); return; }
-    const u = await supabase.auth.updateUser({ password: pw });
-    if (u.error) { setErr(friendly(u.error)); setLoading(false); return; }
-    await supabase.auth.signOut();
-    notify('تم تغيير كلمة المرور. سجّل الدخول بالكلمة الجديدة.');
-    router.push('/login');
+    setLoading(true);
+    setErr('');
+    try {
+      const v = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'recovery' });
+      if (v.error) { setErr(friendly(v.error)); return; }
+      const u = await supabase.auth.updateUser({ password: pw });
+      if (u.error) { setErr(friendly(u.error)); return; }
+      await supabase.auth.signOut();
+      notify('تم تغيير كلمة المرور. سجّل الدخول بالكلمة الجديدة.');
+      router.push('/login');
+    } catch (error) {
+      setErr(friendly(error));
+    } finally {
+      setLoading(false);
+    }
   };
-
   const input = 'w-full bg-gray-50 border border-border p-3 pr-12 rounded-xl focus:ring-2 focus:ring-[#1B4D3E] outline-none transition-all';
 
   return (

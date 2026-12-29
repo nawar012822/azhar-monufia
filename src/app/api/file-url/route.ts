@@ -76,6 +76,10 @@ export async function POST(req: Request) {
     const { data: authData, error: authError } = await sb.auth.getUser(bearer[1]);
     if (authError || !authData.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
     userId = authData.user.id;
+    const { data: downloadBlocked, error: downloadBlockError } = await sb.rpc('blocked', { p_kind: 'download' });
+    if (downloadBlockError || downloadBlocked === true) {
+      return NextResponse.json({ error: 'download not permitted' }, { status: 403 });
+    }
   }
 
   // RLS on item_files is the authoritative gate for public, restricted, owner and moderator access.
@@ -98,19 +102,21 @@ export async function POST(req: Request) {
   const signedInRestricted = item.status === 'approved' && item.access === 'restricted' && !!userId;
   const isOwner = !!userId && item.submitted_by === userId;
 
-  // Preserve the existing RLS model: owners and scoped moderators may preview their own
-  // pending/metadata-only records; other users may only access approved open/restricted items.
-  let isModerator = false;
+  // Owners, scoped reviewers and scoped managers may preview non-public items;
+  // all other users remain limited to approved public/restricted records.
+  let hasScopedReviewAccess = false;
   if (!publiclyReadable && !signedInRestricted && !isOwner && userId) {
-    const { data: role, error: roleError } = await sb.rpc('has_role', {
-      p_org: item.org_id,
-      p_min: 'moderator',
-    });
-    if (roleError) return NextResponse.json({ error: 'not authorized' }, { status: 403 });
-    isModerator = role === true;
+    const [viewResult, reviewResult] = await Promise.all([
+      sb.rpc('has_permission', { p_permission: 'items.view_all', p_org: item.org_id }),
+      sb.rpc('has_permission', { p_permission: 'items.review', p_org: item.org_id }),
+    ]);
+    if (viewResult.error || reviewResult.error) {
+      return NextResponse.json({ error: 'not authorized' }, { status: 403 });
+    }
+    hasScopedReviewAccess = viewResult.data === true || reviewResult.data === true;
   }
 
-  if (!publiclyReadable && !signedInRestricted && !isOwner && !isModerator) {
+  if (!publiclyReadable && !signedInRestricted && !isOwner && !hasScopedReviewAccess) {
     return NextResponse.json({ error: 'not found' }, { status: 404 });
   }
 
