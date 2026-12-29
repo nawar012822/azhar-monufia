@@ -89,9 +89,12 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
 
   const load = useCallback(async () => {
     setLoading(true);
+    const contentPromise = scopes.length > 0
+      ? supabase.from('section_memberships').select('user_id,org_id,section_key,role')
+      : Promise.resolve({ data: [], error: null });
     const [usersResult, contentResult] = await Promise.all([
       supabase.rpc('admin_users', { p_q: q, p_limit: PAGE, p_offset: page * PAGE }),
-      supabase.from('section_memberships').select('user_id,org_id,section_key,role')
+      contentPromise
     ]);
     if (usersResult.error) {
       setMsg({ t: 'تعذر تحميل القائمة: ' + usersResult.error.message, ok: false });
@@ -111,7 +114,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
       }
     }
     setLoading(false);
-  }, [q, page, orgs]);
+  }, [q, page, orgs, scopes]);
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
 
   const run = async (fn: string, args: any, ok = 'تم الحفظ ✓') => {
@@ -151,9 +154,9 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
 
   const saveRole = (u: U) => {
     if (role === 'super') return iAmOwner ? run('set_super_admin', { p_user: u.id, p_on: true }) : setMsg({ok:false,t:'ترقية المدير العام للمالك فقط.'});
-    if (role === 'member') return (isSuper || revokeScopes.length > 0)
+    if (role === 'member') return isSuper
       ? run('set_user_role', { p_user: u.id, p_role: 'member', p_org: null })
-      : setMsg({ok:false,t:'لا تملك صلاحية إلغاء الأدوار في أي نطاق.'});
+      : setMsg({ok:false,t:'إزالة كل الأدوار العامة للمدير العام فقط؛ استخدم إلغاء الدور داخل النطاق المسموح لك.'});
     if (!scope || !hasPermissionAtScope(access,Number(scope),'members.assign_role')) {
       return setMsg({ok:false,t:'اختر كلية أو قسمًا تملك فيه صلاحية تعيين الأدوار.'});
     }
@@ -162,7 +165,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
   };
 
   const roleOptions = ROLE_OPTIONS.filter(([k]) =>
-    (k === 'member' && (isSuper || revokeScopes.length > 0)) ||
+    (k === 'member' && isSuper) ||
     ((k === 'uploader' || k === 'moderator') && assignScopes.length > 0) ||
     (k === 'admin' && isSuper) ||
     (k === 'super' && iAmOwner)
