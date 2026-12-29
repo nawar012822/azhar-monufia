@@ -5,13 +5,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
-import { COLLECTIONS, ROOT_PATH } from '@/lib/constants';
-import { loadAccess, Access, treeSort, ITEM_SELECT, flat, ROLE_AR, STATUS_AR, ACCESS_AR, slugify } from '@/lib/repo';
+import { ROOT_PATH } from '@/lib/constants';
+import { loadAccess, Access, treeSort, ITEM_SELECT, flat, ROLE_AR, STATUS_AR, ACCESS_AR } from '@/lib/repo';
 import MembersPanel from '@/components/MembersPanel';
 import ContentManagerPanel from '@/components/ContentManagerPanel';
+import OrganizationManagerPanel from '@/components/OrganizationManagerPanel';
+import { RoleDefaultsPanel } from '@/components/PermissionControlPanel';
+import PermissionAuditPanel from '@/components/PermissionAuditPanel';
 import { ShieldAlert, Search, Trash2, CheckCircle, XCircle, Eye, Download } from 'lucide-react';
 
-type Tab = 'review' | 'materials' | 'members' | 'structure' | 'stats' | 'quality' | 'content';
+type Tab = 'review' | 'materials' | 'members' | 'structure' | 'stats' | 'quality' | 'content' | 'control';
 const KIND_AR: Record<string, string> = { university: 'جامعة', faculty: 'كلية', department: 'قسم' };
 
 export default function DashboardPage() {
@@ -23,11 +26,6 @@ export default function DashboardPage() {
   const [tab, setTab] = useState<Tab>('review');
   const [q, setQ] = useState('');
   const [msg, setMsg] = useState('');
-
-  // add-org form
-  const [oParent, setOParent] = useState('');
-  const [oName, setOName] = useState('');
-  const [oSlug, setOSlug] = useState('');
 
   const canAdmin = !!access && (access.isSuper || access.best >= 3);
 
@@ -54,7 +52,7 @@ export default function DashboardPage() {
     setContentRoles(assigned);
     if (!a.canReview && a.best < 3 && !a.isSuper && assigned.length > 0) setTab('content');
     if (a.canReview || a.best >= 3 || a.isSuper || assigned.length > 0) {
-      const { data: o } = await supabase.from('orgs').select('id,parent_id,kind,name_ar,path,sort').or(`path.eq.${ROOT_PATH},path.like.${ROOT_PATH}/%`);
+      const { data: o } = await supabase.from('orgs').select('id,parent_id,kind,name_ar,name_en,path,sort,archived_at').or(`path.eq.${ROOT_PATH},path.like.${ROOT_PATH}/%`);
       setOrgs(treeSort(o || []));
     }
     if (a.canReview || a.best >= 3) {
@@ -73,8 +71,6 @@ export default function DashboardPage() {
   useEffect(() => { load(); }, []);
 
   const flash = (t: string) => { setMsg(t); setTimeout(() => setMsg(''), 6000); };
-  const orgName = (id: number) => orgs.find(o => o.id === id)?.name_ar || '';
-
   const setStatus = async (id: number, status: string) => {
     const { error } = await supabase.from('items').update({ status }).eq('id', id);
     if (error) return notify('خطأ: ' + error.message);
@@ -91,44 +87,6 @@ export default function DashboardPage() {
     if (error) return notify('خطأ: ' + error.message);
     if (!count) return notify('الحذف للمدير فقط.');
     setItems(items.filter(i => i.id !== id));
-  };
-
-  const addOrg = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!oParent || !oName.trim()) return;
-    const parent = orgs.find(o => o.id === Number(oParent));
-    if (!parent) return notify('تعذر تحديد الجهة الأعلى. حدّث الصفحة وحاول مرة أخرى.');
-    const kind = parent.kind === 'university' ? 'faculty' : 'department';
-    const slug = slugify(oSlug) || `d-${Date.now().toString(36)}`;
-    const { data, error } = await supabase
-      .from('orgs')
-      .insert({ parent_id: Number(oParent), slug, name_ar: oName.trim(), kind })
-      .select('id')
-      .single();
-    if (error) return notify('خطأ: ' + error.message);
-
-    if (kind === 'faculty') {
-      // New faculties receive the same nine standard collections as the current faculty.
-      const { error: collectionError } = await supabase.from('collections').insert(
-        COLLECTIONS.map((collection, index) => ({
-          org_id: data.id,
-          slug: collection.slug,
-          name_ar: collection.name,
-          icon: collection.icon,
-          sort: index + 1
-        }))
-      );
-      if (collectionError) {
-        flash('تمت إضافة الكلية، لكن تعذر إنشاء مجموعاتها الافتراضية. راجع سجل الإدارة قبل بدء الإيداع.');
-        load();
-        return;
-      }
-    }
-
-    setOName('');
-    setOSlug('');
-    flash(kind === 'faculty' ? 'تمت إضافة الكلية ومجموعاتها الافتراضية.' : 'تمت إضافة القسم.');
-    load();
   };
 
   if (loading) return <div className="min-h-screen flex items-center justify-center bg-slate-50"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#1B4D3E]"></div></div>;
@@ -178,6 +136,7 @@ export default function DashboardPage() {
   if (access.canReview || canAdmin) tabs.push(['review', `صندوق المراجعة${pending.length ? ` (${pending.length})` : ''}`], ['materials', 'كل المواد']);
   if (canManageContent) tabs.push(['content', 'إدارة المحتوى']);
   if (canAdmin) tabs.push(['members', 'الأعضاء'], ['structure', 'الكليات والأقسام'], ['stats', 'الإحصائيات'], ['quality', 'جودة البيانات']);
+  if (access.isOwner) tabs.push(['control', 'مركز تحكم المالك']);
   const label = access.isSuper ? 'المدير العام' : access.best >= 3 ? 'مدير' : access.canReview ? 'مراجع' : 'مسؤول محتوى';
 
   return (
@@ -264,32 +223,31 @@ export default function DashboardPage() {
         {tab === 'members' && canAdmin && <MembersPanel access={access} orgs={orgs} />}
 
         {tab === 'structure' && canAdmin && (
-          <div className="space-y-6">
-            <form onSubmit={addOrg} className="bg-white p-6 rounded-2xl border space-y-4">
-              <h3 className="text-lg font-bold text-[#1B4D3E]">إضافة قسم فرعي أو كلية</h3>
-              <select aria-label="الجهة الأعلى" required value={oParent} onChange={e => setOParent(e.target.value)} className="w-full p-3 border rounded-xl">
-                <option value="">تابع لـ...</option>
-                {adminOrgs.map(o => <option key={o.id} value={o.id}>{'— '.repeat(Math.max(0, o.path.split('/').length - 1))}{o.name_ar} ({KIND_AR[o.kind]})</option>)}
-              </select>
-              <div className="grid md:grid-cols-2 gap-3">
-                <input required value={oName} onChange={e => setOName(e.target.value)} placeholder="الاسم بالعربي" className="p-3 border rounded-xl" />
-                <input dir="ltr" value={oSlug} onChange={e => setOSlug(e.target.value)} placeholder="رابط بالإنجليزي (اختياري) مثل: tafsir" className="p-3 border rounded-xl" />
-              </div>
-              <button className="bg-[#1B4D3E] text-white px-6 py-3 rounded-xl font-bold">إضافة</button>
-            </form>
-            <div className="bg-white p-6 rounded-2xl border space-y-2">
-              {orgs.map(o => (
-                <div key={o.id} style={{ paddingRight: `${(o.path.split('/').length - 1) * 20}px` }} className="flex gap-2 items-center">
-                  <span className="text-xs bg-gray-100 rounded px-2 py-0.5">{KIND_AR[o.kind]}</span>
-                  <Link href={`/browse/${o.path}`} className="font-bold text-[#1B4D3E] hover:underline">{o.name_ar}</Link>
-                </div>
-              ))}
-            </div>
-          </div>
+          <OrganizationManagerPanel
+            access={access}
+            orgs={orgs}
+            adminOrgs={adminOrgs}
+            onRefresh={load}
+            flash={flash}
+          />
         )}
 
         {tab === 'content' && canManageContent && (
           <ContentManagerPanel access={access} roles={contentRoles} orgs={orgs} />
+        )}
+
+        {tab === 'control' && access.isOwner && (
+          <div className="space-y-5">
+            <div className="rounded-2xl border bg-white p-5">
+              <h2 className="text-xl font-bold text-[#1B4D3E]">مركز تحكم المالك</h2>
+              <p className="mt-2 text-sm leading-7 text-gray-600">
+                من هنا تعدّل القوالب الافتراضية لأدوار الموقع، وتراجع سجل تغييرات الصلاحيات والهيكل. تخصيص مستخدم بعينه موجود داخل بطاقة المستخدم في تبويب الأعضاء.
+                حساب المالك نفسه محمي ولا يمكن سحب صلاحياته أو تحويل ملكية الموقع من هذه الشاشة.
+              </p>
+            </div>
+            <RoleDefaultsPanel />
+            <PermissionAuditPanel orgs={orgs} />
+          </div>
         )}
 
         {tab === 'quality' && canAdmin && (
