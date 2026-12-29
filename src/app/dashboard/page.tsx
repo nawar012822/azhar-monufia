@@ -27,7 +27,7 @@ export default function DashboardPage() {
   const [q, setQ] = useState('');
   const [msg, setMsg] = useState('');
 
-  const canAdmin = !!access && (access.isSuper || access.best >= 3);
+  const canAdmin = !!access && (access.isOwner || access.canManageStructure || access.canManageMembers || access.canViewStats);
 
   // orgs the current user administers (a role covers everything below it)
   const adminOrgs = useMemo(() => {
@@ -51,11 +51,11 @@ export default function DashboardPage() {
     const assigned = assignedContentRoles || [];
     setContentRoles(assigned);
     if (!a.canReview && a.best < 3 && !a.isSuper && assigned.length > 0) setTab('content');
-    if (a.canReview || a.best >= 3 || a.isSuper || assigned.length > 0) {
+    if (a.canManageStructure || a.canManageMembers || a.isOwner || assigned.length > 0) {
       const { data: o } = await supabase.from('orgs').select('id,parent_id,kind,name_ar,name_en,path,sort,archived_at').or(`path.eq.${ROOT_PATH},path.like.${ROOT_PATH}/%`);
       setOrgs(treeSort(o || []));
     }
-    if (a.canReview || a.best >= 3) {
+    if (a.canReview || a.canViewAllItems || a.isOwner) {
       const all: any[] = [];
       for (let from = 0; from < 20000; from += 500) {
         const { data: it } = await supabase.from('items').select(ITEM_SELECT).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + 499);
@@ -133,9 +133,13 @@ export default function DashboardPage() {
     }).length
   }));
   const tabs: [Tab, string][] = [];
-  if (access.canReview || canAdmin) tabs.push(['review', `صندوق المراجعة${pending.length ? ` (${pending.length})` : ''}`], ['materials', 'كل المواد']);
+  if (access.canReview) tabs.push(['review', `صندوق المراجعة${pending.length ? ` (${pending.length})` : ''}`]);
+  if (access.canViewAllItems) tabs.push(['materials', 'كل المواد']);
   if (canManageContent) tabs.push(['content', 'إدارة المحتوى']);
-  if (canAdmin) tabs.push(['members', 'الأعضاء'], ['structure', 'الكليات والأقسام'], ['stats', 'الإحصائيات'], ['quality', 'جودة البيانات']);
+  if (access.canManageMembers) tabs.push(['members', 'الأعضاء']);
+  if (access.canManageStructure) tabs.push(['structure', 'الكليات والأقسام']);
+  if (access.canViewStats) tabs.push(['stats', 'الإحصائيات']);
+  if (access.canViewAllItems) tabs.push(['quality', 'جودة البيانات']);
   if (access.isOwner) tabs.push(['control', 'مركز تحكم المالك']);
   const label = access.isSuper ? 'المدير العام' : access.best >= 3 ? 'مدير' : access.canReview ? 'مراجع' : 'مسؤول محتوى';
 
