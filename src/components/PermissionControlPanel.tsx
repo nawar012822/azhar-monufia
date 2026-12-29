@@ -15,6 +15,16 @@ type RolePermissionRow = {
   description_ar: string; dangerous: boolean; owner_only: boolean; enabled: boolean;
 };
 
+const ACTIVE_PERMISSIONS = new Set([
+  'orgs.view','orgs.create','orgs.update','orgs.archive','orgs.restore','orgs.delete',
+  'collections.view','collections.manage',
+  'items.view_all','items.create','items.update_own','items.review','items.approve','items.reject','items.update','items.delete',
+  'members.view','members.assign_role','members.revoke_role','members.manage_permissions',
+  'content.news.view','content.news.create','content.news.update','content.news.review','content.news.publish','content.news.archive','content.news.delete',
+  'content.resources.view','content.resources.create','content.resources.update','content.resources.review','content.resources.publish','content.resources.archive','content.resources.delete',
+  'content.dictionary.view','content.dictionary.create','content.dictionary.update','content.dictionary.review','content.dictionary.publish','content.dictionary.archive','content.dictionary.delete'
+]);
+
 const ROLE_LABEL: Record<string, string> = {
   uploader: 'رافع مواد', moderator: 'مراجع', admin: 'مدير كلية أو قسم',
   content_editor: 'محرر محتوى', content_publisher: 'مسؤول نشر محتوى', content_manager: 'مدير محتوى',
@@ -72,7 +82,7 @@ export function UserPermissionsPanel({ userId, orgs }: { userId: string; orgs: O
   const update = async (row: PermissionRow, enabled: boolean) => {
     if (!scope) return;
     const key = row.permission_key;
-    if (row.owner_only) return;
+    if (row.owner_only || !ACTIVE_PERMISSIONS.has(row.permission_key)) return;
     if (row.dangerous && enabled && !window.confirm(`تفعيل صلاحية «${row.label_ar}» لهذا المستخدم داخل هذا النطاق؟`)) return;
     setBusy(key);
     const { error } = await supabase.rpc('set_user_permission', {
@@ -136,6 +146,9 @@ export function UserPermissionsPanel({ userId, orgs }: { userId: string; orgs: O
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-bold text-gray-900">{row.label_ar}</span>
+                        <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${ACTIVE_PERMISSIONS.has(row.permission_key) ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
+                          {ACTIVE_PERMISSIONS.has(row.permission_key) ? 'مربوطة بالعمليات' : 'قيد الربط'}
+                        </span>
                         {row.dangerous && <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">حساسة</span>}
                         {row.owner_only && <span className="rounded bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-600">للمالك فقط</span>}
                       </div>
@@ -147,7 +160,7 @@ export function UserPermissionsPanel({ userId, orgs }: { userId: string; orgs: O
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-col items-center gap-2">
-                      <PermissionSwitch checked={row.effective_enabled} disabled={row.owner_only || busy === row.permission_key} onChange={v => update(row, v)} />
+                      <PermissionSwitch checked={row.effective_enabled} disabled={row.owner_only || !ACTIVE_PERMISSIONS.has(row.permission_key) || busy === row.permission_key} onChange={v => update(row, v)} />
                       {row.override_enabled !== null && (
                         <button type="button" disabled={busy === row.permission_key} onClick={() => clear(row)} title="الرجوع إلى الافتراضي" className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 disabled:opacity-40">
                           <RotateCcw className="h-3 w-3" /> افتراضي
@@ -185,7 +198,7 @@ export function RoleDefaultsPanel() {
   useEffect(() => { load(); }, [role]);
 
   const update = async (row: RolePermissionRow, enabled: boolean) => {
-    if (row.owner_only) return;
+    if (row.owner_only || !ACTIVE_PERMISSIONS.has(row.permission_key)) return;
     if (row.dangerous && enabled && !window.confirm(`أنت تغيّر القالب الافتراضي لكل من يحمل دور «${ROLE_LABEL[role]}». تفعيل «${row.label_ar}»؟`)) return;
     setBusy(row.permission_key);
     const { error } = await supabase.rpc('set_role_permission_default', {
@@ -227,6 +240,9 @@ export function RoleDefaultsPanel() {
                   <div key={row.permission_key} className="flex items-start justify-between gap-3 p-3">
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-bold">{row.label_ar} {row.dangerous && <span className="text-[10px] text-amber-700">• حساسة</span>}</p>
+                      <p className={`mt-1 text-[10px] font-bold ${ACTIVE_PERMISSIONS.has(row.permission_key) ? 'text-emerald-700' : 'text-gray-400'}`}>
+                        {ACTIVE_PERMISSIONS.has(row.permission_key) ? 'مربوطة بالعمليات الفعلية' : 'معرّفة في الكتالوج لكنها لم تُربط بعد، لذلك لا يمكن تفعيلها'}
+                      </p>
                       <p className="mt-1 text-xs leading-5 text-gray-500">{row.description_ar}</p>
                       <p className="mt-1 text-[10px] text-gray-500">{row.permission_key}</p>
                     </div>
