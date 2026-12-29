@@ -30,6 +30,15 @@ const ROLE_LABEL: Record<string, string> = {
   content_editor: 'محرر محتوى', content_publisher: 'مسؤول نشر محتوى', content_manager: 'مدير محتوى',
 };
 
+const ROLE_DESCRIPTION: Record<string, string> = {
+  uploader: 'يرفع المواد العلمية ويعدّل إيداعاته فقط، ولا يراجع مواد الآخرين.',
+  moderator: 'يراجع المواد في نطاقه ويعتمدها أو يرفضها، دون رفع المواد أو تعديل بياناتها.',
+  admin: 'يدير نطاق الكلية أو القسم المعيّن له: المواد والأعضاء والتصنيفات والإحصائيات.',
+  content_editor: 'ينشئ ويعدّل مسودات الأخبار والموارد والقاموس، دون صلاحية النشر النهائي.',
+  content_publisher: 'يراجع المحتوى التحريري وينشره في الأخبار والموارد والقاموس.',
+  content_manager: 'يدير المحتوى التحريري بالكامل، بما في ذلك الإنشاء والمراجعة والنشر والأرشفة والحذف.'
+};
+
 function ScopeSelect({ orgs, value, onChange }: { orgs: Org[]; value: string; onChange: (v: string) => void }) {
   return (
     <select value={value} onChange={e => onChange(e.target.value)} className="w-full rounded-xl border bg-white px-3 py-3 text-sm">
@@ -112,10 +121,11 @@ export function UserPermissionsPanel({ userId, orgs }: { userId: string; orgs: O
     setBusy(null);
   };
 
-  const filtered = rows.filter(r => !query || (r.label_ar + ' ' + r.description_ar + ' ' + r.permission_key).toLowerCase().includes(query.toLowerCase()));
+  const availableRows = rows.filter(r => ACTIVE_PERMISSIONS.has(r.permission_key));
+  const filtered = availableRows.filter(r => !query || (r.label_ar + ' ' + r.description_ar + ' ' + r.permission_key).toLowerCase().includes(query.toLowerCase()));
   const categories = [...new Set(filtered.map(r => r.category_ar))];
-  const enabledCount = rows.filter(r => r.effective_enabled).length;
-  const overrideCount = rows.filter(r => r.override_enabled !== null).length;
+  const enabledCount = availableRows.filter(r => r.effective_enabled).length;
+  const overrideCount = availableRows.filter(r => r.override_enabled !== null).length;
 
   return (
     <section className="rounded-2xl border border-indigo-200 bg-white p-4 space-y-4">
@@ -127,10 +137,11 @@ export function UserPermissionsPanel({ userId, orgs }: { userId: string; orgs: O
         <p className="text-xs leading-6 text-gray-600">اختر الكلية أو القسم أولًا. سترى الصلاحيات الافتراضية التي يمنحها دوره، والاستثناءات الفردية، والصلاحيات الفعلية. التخصيص هنا لا يغيّر قالب الدور لبقية المديرين.</p>
         <ScopeSelect orgs={orgs} value={scope} onChange={setScope} />
         <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-xl bg-gray-50 p-3"><b className="block text-xl">{rows.length}</b><span className="text-[11px] text-gray-500">كل الصلاحيات</span></div>
+          <div className="rounded-xl bg-gray-50 p-3"><b className="block text-xl">{availableRows.length}</b><span className="text-[11px] text-gray-500">صلاحيات قابلة للتوزيع</span></div>
           <div className="rounded-xl bg-emerald-50 p-3"><b className="block text-xl text-emerald-700">{enabledCount}</b><span className="text-[11px] text-gray-500">مفعّلة فعليًا</span></div>
           <div className="rounded-xl bg-indigo-50 p-3"><b className="block text-xl text-indigo-700">{overrideCount}</b><span className="text-[11px] text-gray-500">استثناءات شخصية</span></div>
         </div>
+        {rows.length > availableRows.length && <p className="text-xs leading-6 text-gray-500">أُخفيت {rows.length - availableRows.length} صلاحية غير موصولة بعملية فعلية؛ لذلك لن تظهر كخيارات قابلة للتفعيل.</p>}
         <div className="relative">
           <Search className="absolute right-3 top-3 h-4 w-4 text-gray-400" />
           <input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث عن صلاحية..." className="w-full rounded-xl border py-2.5 pr-9 pl-3 text-sm" />
@@ -212,8 +223,10 @@ export function RoleDefaultsPanel() {
     setBusy(null);
   };
 
-  const filtered = rows.filter(r => !query || (r.label_ar + ' ' + r.description_ar + ' ' + r.permission_key).toLowerCase().includes(query.toLowerCase()));
+  const availableRows = rows.filter(r => ACTIVE_PERMISSIONS.has(r.permission_key));
+  const filtered = availableRows.filter(r => !query || (r.label_ar + ' ' + r.description_ar + ' ' + r.permission_key).toLowerCase().includes(query.toLowerCase()));
   const categories = [...new Set(filtered.map(r => r.category_ar))];
+  const enabledCount = availableRows.filter(r => r.enabled).length;
 
   return (
     <section className="rounded-2xl border border-amber-200 bg-white p-4 space-y-4">
@@ -223,9 +236,21 @@ export function RoleDefaultsPanel() {
       </button>
       {expanded && <>
         <p className="text-xs leading-6 text-gray-600">تعديل القالب يؤثر على كل مستخدم يحمل الدور المحدد ما لم يكن لديه تخصيص فردي في النطاق. لا توجد صلاحية تمنح صفة مالك الموقع.</p>
-        <select value={role} onChange={e => setRole(e.target.value)} className="w-full rounded-xl border bg-white p-3 text-sm">
-          {Object.entries(ROLE_LABEL).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
-        </select>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {Object.entries(ROLE_LABEL).map(([key,label]) => (
+            <button type="button" key={key} onClick={() => setRole(key)}
+              className={`rounded-xl border p-3 text-right transition ${role === key ? 'border-[#1B4D3E] bg-emerald-50 ring-1 ring-[#1B4D3E]' : 'border-gray-200 bg-white hover:bg-gray-50'}`}>
+              <span className="block text-sm font-bold text-gray-900">{label}</span>
+              <span className="mt-1 block text-xs leading-5 text-gray-600">{ROLE_DESCRIPTION[key]}</span>
+              {role === key && <span className="mt-2 inline-block rounded-full bg-[#1B4D3E] px-2.5 py-1 text-[10px] font-bold text-white">الدور المختار</span>}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2 text-center">
+          <div className="rounded-xl bg-gray-50 p-3"><b className="block text-xl">{availableRows.length}</b><span className="text-[11px] text-gray-500">صلاحيات عملية متاحة</span></div>
+          <div className="rounded-xl bg-emerald-50 p-3"><b className="block text-xl text-emerald-700">{enabledCount}</b><span className="text-[11px] text-gray-500">يمنحها هذا الدور افتراضيًا</span></div>
+        </div>
+        {rows.length > availableRows.length && <p className="text-xs leading-6 text-gray-500">أُخفيت {rows.length - availableRows.length} صلاحية غير موصولة بعملية فعلية؛ لا تظهر هنا حتى لا تختلط بالخيارات الجاهزة.</p>}
         <div className="relative">
           <Search className="absolute right-3 top-3 h-4 w-4 text-gray-400" />
           <input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث في الصلاحيات..." className="w-full rounded-xl border py-2.5 pr-9 pl-3 text-sm" />
@@ -240,11 +265,10 @@ export function RoleDefaultsPanel() {
                   <div key={row.permission_key} className="flex items-start justify-between gap-3 p-3">
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-bold">{row.label_ar} {row.dangerous && <span className="text-[10px] text-amber-700">• حساسة</span>}</p>
-                      <p className={`mt-1 text-[10px] font-bold ${ACTIVE_PERMISSIONS.has(row.permission_key) ? 'text-emerald-700' : 'text-gray-400'}`}>
-                        {ACTIVE_PERMISSIONS.has(row.permission_key) ? 'مربوطة بالعمليات الفعلية' : 'قيد الربط — لا يمكن تفعيلها قبل ربطها بالعملية الفعلية'}
-                      </p>
                       <p className="mt-1 text-xs leading-5 text-gray-500">{row.description_ar}</p>
-                      <p className="mt-1 text-[10px] text-gray-500">{row.permission_key}</p>
+                      <p className={`mt-2 text-[11px] font-bold ${row.enabled ? 'text-emerald-700' : 'text-gray-500'}`}>
+                        {row.enabled ? 'هذا الدور يمنح الصلاحية تلقائيًا، ما لم يوجد تخصيص شخصي.' : 'هذا الدور لا يمنحها تلقائيًا؛ ويمكن منحها لفرد بعينه عند الحاجة.'}
+                      </p>
                     </div>
                     <PermissionSwitch checked={row.enabled} disabled={row.owner_only || !ACTIVE_PERMISSIONS.has(row.permission_key) || busy === row.permission_key} onChange={v => update(row, v)} />
                   </div>
