@@ -40,7 +40,7 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
   const permissionActions = ['view','create','update','review','publish','archive','delete'];
-  const allowedSections = useMemo(
+  const allowedSections: string[] = useMemo(
     () => SECTIONS.filter(item => orgs.some(o => permissionActions.some(action =>
       hasPermissionAtScope(access,o.id,'content.' + item.key + '.' + action)
     ))).map(item => item.key),
