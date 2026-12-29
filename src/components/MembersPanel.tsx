@@ -83,6 +83,15 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
   );
   const isLocalHead = (orgId: number) => access.memberships.some(m => m.org_id === orgId && m.role === 'admin');
   const isLocalSupervisor = (orgId: number) => access.memberships.some(m => m.org_id === orgId && m.role === 'supervisor');
+  const isAdminInTree = (orgId: number) => {
+    const target = orgs.find(o => Number(o.id) === orgId);
+    if (!target?.path) return false;
+    return access.memberships.some(m => {
+      if (m.role !== 'admin') return false;
+      const assigned = orgs.find(o => Number(o.id) === m.org_id);
+      return !!assigned?.path && (target.path === assigned.path || target.path.startsWith(assigned.path + '/'));
+    });
+  };
   const scopeOptionsForRole = (key: string) => assignScopes.filter(o => {
     if (isSuper) return o.kind !== 'university';
     if (key === 'admin') return o.kind !== 'university' && !!o.parent_id && isLocalHead(Number(o.parent_id));
@@ -90,7 +99,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
     if (key === 'moderator' || key === 'uploader') return isLocalHead(Number(o.id)) || isLocalSupervisor(Number(o.id));
     return false;
   });
-  const contentScopes = useMemo(() => assignScopes.filter(o => isSuper || isLocalHead(Number(o.id))), [assignScopes, isSuper, access.memberships]);
+  const contentScopes = useMemo(() => assignScopes.filter(o => isSuper || isAdminInTree(Number(o.id))), [assignScopes, isSuper, access.memberships, orgs]);
   const roleOptions = ROLE_OPTIONS.filter(([key]) => {
     if (key === 'member') return isSuper;
     if (key === 'super' || key === 'owner') return iAmOwner;
@@ -375,7 +384,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                               {u.section_roles.map(r => (
                                 <span key={`${r.org_id}-${r.section_key}`} className="inline-flex items-center gap-2 bg-white border rounded-full pl-1 pr-3 py-1 text-xs">
                                   {SECTION_LABEL[r.section_key] || r.section_key} • {SECTION_ROLE_LABEL[r.role] || r.role} • {r.org}
-                                  {(isSuper || (r.role !== 'manager' && isLocalHead(Number(r.org_id)))) && (
+                                  {(isSuper || (r.role !== 'manager' && isAdminInTree(Number(r.org_id)))) && (
                                     <button type="button"
                                       onClick={() => run('remove_section_role', { p_user: u.id, p_org: r.org_id, p_section: r.section_key }, 'تم إلغاء مسؤولية القسم ✓')}
                                       className="w-6 h-6 rounded-full hover:bg-red-50 text-red-600 font-bold"
