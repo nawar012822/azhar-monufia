@@ -28,7 +28,7 @@ export function flat(r: any) {
 
 export type Membership = { org_id: number; role: Role; can_publish: boolean };
 export type Access = {
-  userId: string | null; isSuper: boolean; memberships: Membership[];
+  userId: string | null; isSuper: boolean; isOwner: boolean; memberships: Membership[];
   best: number;            // highest role rank anywhere (0 = viewer only)
   canReview: boolean;      // moderator or admin somewhere, or super admin
   canUpload: boolean;      // has any role, or super admin
@@ -36,17 +36,18 @@ export type Access = {
 
 export async function loadAccess(sb: any): Promise<Access> {
   const { data: { user } } = await sb.auth.getUser();
-  const empty: Access = { userId: null, isSuper: false, memberships: [], best: 0, canReview: false, canUpload: false };
+  const empty: Access = { userId: null, isSuper: false, isOwner: false, memberships: [], best: 0, canReview: false, canUpload: false };
   if (!user) return empty;
-  const [{ data: sup }, { data: mem }] = await Promise.all([
+  const [{ data: sup }, { data: owner }, { data: mem }] = await Promise.all([
     sb.rpc('is_platform_admin'),
+    sb.rpc('is_owner'),
     sb.from('memberships').select('org_id,role,can_publish').eq('user_id', user.id),
   ]);
   const memberships: Membership[] = mem || [];
   const best = Math.max(0, ...memberships.map(m => ROLE_RANK[m.role] || 0));
   const isSuper = sup === true;
   return {
-    userId: user.id, isSuper, memberships, best,
+    userId: user.id, isSuper, isOwner: owner === true, memberships, best,
     canReview: isSuper || best >= 2, canUpload: isSuper || best >= 1,
   };
 }
