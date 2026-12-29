@@ -58,7 +58,7 @@ export default function DashboardPage() {
     if (a.canReview || a.canViewAllItems || a.isOwner) {
       const all: any[] = [];
       for (let from = 0; from < 20000; from += 500) {
-        const { data: it } = await supabase.from('items').select(ITEM_SELECT).order('created_at', { ascending: false }).order('id', 'desc').range(from, from + 499);
+        const { data: it } = await supabase.from('items').select(ITEM_SELECT).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + 499);
         all.push(...(it || []));
         if (!it || it.length < 500) break;
       }
