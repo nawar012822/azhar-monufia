@@ -5,9 +5,9 @@ export const ITEM_SELECT =
   'id,created_at,title,author,abstract,keywords,language,pages,access,status,date_issued,publisher,rights,metadata,org_id,collection_id,' +
   'collections(slug,name_ar,icon),orgs(name_ar,path),item_stats(views,downloads)';
 
-export type Role = 'uploader' | 'moderator' | 'admin';
-export const ROLE_RANK: Record<Role, number> = { uploader: 1, moderator: 2, admin: 3 };
-export const ROLE_AR: Record<string, string> = { uploader: 'رافع مواد', moderator: 'مراجع', admin: 'مدير' };
+export type Role = 'uploader' | 'moderator' | 'supervisor' | 'admin';
+export const ROLE_RANK: Record<Role, number> = { uploader: 1, moderator: 2, supervisor: 3, admin: 4 };
+export const ROLE_AR: Record<string, string> = { uploader: 'رافع مواد', moderator: 'مراجع', supervisor: 'مشرف قسم', admin: 'مدير نطاق' };
 export const STATUS_AR: Record<string, string> = {
   approved: 'منشور', pending: 'قيد المراجعة', rejected: 'مرفوض', draft: 'مسودة', withdrawn: 'مسحوب',
 };
@@ -60,14 +60,20 @@ export async function loadAccess(sb: any): Promise<Access> {
   };
   if (!user) return empty;
 
-  const [{ data: sup }, { data: owner }, { data: mem }, scopesResult] = await Promise.all([
+  const [{ data: sup }, { data: owner }, { data: mem }, { data: supervisors }, scopesResult] = await Promise.all([
     sb.rpc('is_platform_admin'),
     sb.rpc('is_owner'),
     sb.from('memberships').select('org_id,role,can_publish').eq('user_id', user.id),
+    sb.from('supervisor_memberships').select('org_id').eq('user_id', user.id),
     sb.rpc('my_permission_scopes')
   ]);
 
-  const memberships: Membership[] = mem || [];
+  const memberships: Membership[] = [
+    ...(mem || []),
+    ...((supervisors || []).map((row: { org_id: number }) => ({
+      org_id: row.org_id, role: 'supervisor' as Role, can_publish: false
+    })))
+  ];
   const best = Math.max(0, ...memberships.map(m => ROLE_RANK[m.role] || 0));
   const isSuper = sup === true;
   const isOwner = owner === true;
