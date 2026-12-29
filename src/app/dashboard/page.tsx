@@ -58,15 +58,17 @@ export default function DashboardPage() {
     if (a.canReview || a.canViewAllItems || a.isOwner) {
       const all: any[] = [];
       for (let from = 0; from < 20000; from += 500) {
-        const { data: it } = await supabase.from('items').select(ITEM_SELECT).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + 499);
+        const { data: it } = await supabase.from('items').select(ITEM_SELECT).order('created_at', { ascending: false }).order('id', 'desc').range(from, from + 499);
         all.push(...(it || []));
         if (!it || it.length < 500) break;
       }
       setItems(all.map(flat));
-      if (a.isOwner || a.canViewStats) {
-        const { data: st } = await supabase.rpc('dashboard_stats');
-        if (st) setStats(st as any);
-      }
+    }
+    // Analytics is an independent permission. The RPC remains subject to RLS,
+    // so analytics-only managers see only records their database scope exposes.
+    if (a.isOwner || a.canViewStats) {
+      const { data: st, error: statsError } = await supabase.rpc('dashboard_stats');
+      if (!statsError && st) setStats(st as any);
     }
     setLoading(false);
   };
