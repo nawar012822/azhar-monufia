@@ -30,13 +30,23 @@ export type Membership = { org_id: number; role: Role; can_publish: boolean };
 export type Access = {
   userId: string | null; isSuper: boolean; isOwner: boolean; memberships: Membership[];
   best: number;            // highest role rank anywhere (0 = viewer only)
-  canReview: boolean;      // moderator or admin somewhere, or super admin
-  canUpload: boolean;      // has any role, or super admin
+  canReview: boolean;
+  canUpload: boolean;
+  canViewAllItems: boolean;
+  canManageMembers: boolean;
+  canManagePermissions: boolean;
+  canAssignRoles: boolean;
+  canManageStructure: boolean;
+  canViewStats: boolean;
 };
 
 export async function loadAccess(sb: any): Promise<Access> {
   const { data: { user } } = await sb.auth.getUser();
-  const empty: Access = { userId: null, isSuper: false, isOwner: false, memberships: [], best: 0, canReview: false, canUpload: false };
+  const empty: Access = {
+    userId: null, isSuper: false, isOwner: false, memberships: [], best: 0,
+    canReview: false, canUpload: false, canViewAllItems: false, canManageMembers: false,
+    canManagePermissions: false, canAssignRoles: false, canManageStructure: false, canViewStats: false
+  };
   if (!user) return empty;
   const [{ data: sup }, { data: owner }, { data: mem }] = await Promise.all([
     sb.rpc('is_platform_admin'),
@@ -46,9 +56,35 @@ export async function loadAccess(sb: any): Promise<Access> {
   const memberships: Membership[] = mem || [];
   const best = Math.max(0, ...memberships.map(m => ROLE_RANK[m.role] || 0));
   const isSuper = sup === true;
+  const isOwner = owner === true;
+  const hasPermission = async (permission: string) => {
+    if (isOwner) return true;
+    if (!memberships.length) return false;
+    const results = await Promise.all(memberships.map(m =>
+      sb.rpc('has_permission', { p_permission: permission, p_org: m.org_id })
+    ));
+    return results.some((result: any) => !result.error && result.data === true);
+  };
+  const [
+    canReview, canUpload, canViewAllItems, canManageMembers,
+    canManagePermissions, canAssignRoles, canCreateOrg, canUpdateOrg, canViewStats
+  ] = await Promise.all([
+    hasPermission('items.review'),
+    hasPermission('items.create'),
+    hasPermission('items.view_all'),
+    hasPermission('members.view'),
+    hasPermission('members.manage_permissions'),
+    hasPermission('members.assign_role'),
+    hasPermission('orgs.create'),
+    hasPermission('orgs.update'),
+    hasPermission('analytics.view'),
+  ]);
   return {
-    userId: user.id, isSuper, isOwner: owner === true, memberships, best,
-    canReview: isSuper || best >= 2, canUpload: isSuper || best >= 1,
+    userId: user.id, isSuper, isOwner, memberships, best,
+    canReview, canUpload, canViewAllItems, canManageMembers,
+    canManagePermissions, canAssignRoles,
+    canManageStructure: canCreateOrg || canUpdateOrg,
+    canViewStats,
   };
 }
 
