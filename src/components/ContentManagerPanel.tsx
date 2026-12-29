@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Pencil, Trash2, Save, X, Newspaper, BookOpen, BookA } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { Access } from '@/lib/repo';
+import { Access, hasPermissionAtScope } from '@/lib/repo';
 
 type RoleRow = { org_id: number; section_key: string; role: string };
 type OrgRow = { id: number; name_ar: string; path: string; kind: string };
@@ -25,11 +25,10 @@ const SECTIONS = [
 ] as const;
 const STATUS_LABEL: Record<string, string> = { draft: 'مسودة', review: 'بانتظار المراجعة', published: 'منشور', archived: 'مؤرشف' };
 const EVENT_LABEL: Record<string, string> = { created: 'إنشاء مسودة', updated: 'تعديل', submitted_for_review: 'إرسال للمراجعة', published: 'نشر', unpublished: 'إلغاء النشر', archived: 'أرشفة', deleted: 'حذف' };
-const ROLE_RANK: Record<string, number> = { editor: 1, publisher: 2, manager: 3 };
 const EMPTY: Form = { title: '', summary: '', category: '', source_name: '', source_url: '', language: '', extra: '', access: 'مفتوح', featured: false, status: 'draft' };
 
 export default function ContentManagerPanel({ access, roles, orgs }: { access: Access; roles: RoleRow[]; orgs: OrgRow[] }) {
-  const [section, setSection] = useState<string>(access.isSuper ? 'news' : roles[0]?.section_key || 'news');
+  const [section, setSection] = useState<string>(roles[0]?.section_key || 'news');
   const [scope, setScope] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [events, setEvents] = useState<ContentEvent[]>([]);
@@ -40,13 +39,16 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
-  const sectionRoles = useMemo(() => roles.filter(r => r.section_key === section), [roles, section]);
-  const allowedSections = access.isSuper ? SECTIONS.map(s => s.key) : Array.from(new Set(roles.map(r => r.section_key)));
-  const sectionScopes = useMemo(() => {
-    if (access.isSuper) return orgs;
-    const paths = sectionRoles.map(r => orgs.find(o => o.id === r.org_id)?.path).filter(Boolean) as string[];
-    return orgs.filter(o => paths.some(path => o.path === path || o.path.startsWith(path + '/')));
-  }, [access.isSuper, orgs, sectionRoles]);
+  const permissionActions = ['view','create','update','review','publish','archive','delete'];
+  const allowedSections = useMemo(
+    () => SECTIONS.filter(item => orgs.some(o => permissionActions.some(action =>
+      hasPermissionAtScope(access,o.id,'content.' + item.key + '.' + action)
+    ))).map(item => item.key),
+    [access, orgs]
+  );
+  const sectionScopes = useMemo(() => orgs.filter(o =>
+    permissionActions.some(action => hasPermissionAtScope(access,o.id,'content.' + section + '.' + action))
+  ), [access, orgs, section]);
 
   const visibleScopeIds = useMemo(() => {
     const selected = orgs.find(o => o.id === Number(scope));
@@ -56,19 +58,12 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
       .map(o => o.id);
   }, [orgs, scope, sectionScopes]);
 
-  const roleForScope = useMemo(() => {
-    if (access.isSuper) return 'manager';
-    const target = orgs.find(o => o.id === Number(scope));
-    if (!target) return 'editor';
-    return sectionRoles.reduce((best, r) => {
-      const assigned = orgs.find(o => o.id === r.org_id);
-      if (!assigned || !(target.path === assigned.path || target.path.startsWith(assigned.path + '/'))) return best;
-      return (ROLE_RANK[r.role] || 0) > (ROLE_RANK[best] || 0) ? r.role : best;
-    }, 'editor');
-  }, [access.isSuper, orgs, scope, sectionRoles]);
-
-  const canPublish = ROLE_RANK[roleForScope] >= ROLE_RANK.publisher;
-  const canDelete = ROLE_RANK[roleForScope] >= ROLE_RANK.manager;
+  const canCreate = hasPermissionAtScope(access, Number(scope), 'content.' + section + '.create');
+  const canUpdate = hasPermissionAtScope(access, Number(scope), 'content.' + section + '.update');
+  const canReview = hasPermissionAtScope(access, Number(scope), 'content.' + section + '.review');
+  const canPublish = hasPermissionAtScope(access, Number(scope), 'content.' + section + '.publish');
+  const canArchive = hasPermissionAtScope(access, Number(scope), 'content.' + section + '.archive');
+  const canDelete = hasPermissionAtScope(access, Number(scope), 'content.' + section + '.delete');
 
   useEffect(() => {
     if (!allowedSections.includes(section) && allowedSections.length) setSection(allowedSections[0]);
@@ -109,11 +104,13 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
   const setField = (key: keyof Form, value: string | boolean) => setForm(current => ({ ...current, [key]: value }));
 
   const startNew = () => {
+    if (!canCreate) return;
     setEditing(null);
     setForm(EMPTY);
     setShowForm(true);
   };
   const startEdit = (entry: Entry) => {
+    if (!canUpdate) return;
     setEditing(entry.id);
     const extra = section === 'resources' ? String(entry.entry_data?.note || '')
       : section === 'dictionary' ? String(entry.entry_data?.termEn || '')
@@ -134,6 +131,10 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
   };
 
   const save = async () => {
+    if (editing ? !canUpdate : !canCreate) {
+      setMessage({ text: editing ? 'لا تملك صلاحية تعديل محتوى هذا القسم.' : 'لا تملك صلاحية إنشاء محتوى في هذا النطاق.', ok: false });
+      return;
+    }
     if (!form.title.trim() || !scope) {
       setMessage({ text: 'أدخل العنوان واختر نطاق النشر أولًا.', ok: false });
       return;
@@ -156,7 +157,10 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
       : section === 'dictionary'
         ? { termEn: form.extra }
         : { featured: form.featured };
-    const status = canPublish ? form.status : (form.status === 'review' ? 'review' : 'draft');
+    const status = form.status === 'published' ? (canPublish ? 'published' : 'draft')
+      : form.status === 'archived' ? (canArchive ? 'archived' : 'draft')
+      : form.status === 'review' ? (canReview ? 'review' : 'draft')
+      : 'draft';
     const values = {
       section_key: section,
       org_id: Number(scope),
@@ -187,7 +191,7 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
     await load();
   };
 
-  const mayEdit = (entry: Entry) => canPublish || (entry.created_by === access.userId && ['draft','review'].includes(entry.status));
+  const mayEdit = (entry: Entry) => canUpdate && (canPublish || entry.created_by === access.userId);
 
   const remove = async (entry: Entry) => {
     if (!canDelete || !confirm('حذف هذا المحتوى نهائيًا؟')) return;
@@ -197,13 +201,14 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
   };
 
   const publish = async (entry: Entry, nextStatus: string) => {
-    if (!canPublish) return;
+    const permitted = nextStatus === 'archived' ? canArchive : canPublish;
+    if (!permitted) return;
     const { error } = await supabase.from('section_content').update({ status: nextStatus }).eq('id', entry.id);
     if (error) setMessage({ text: 'تعذر تغيير حالة النشر: ' + error.message, ok: false });
     else { setMessage({ text: nextStatus === 'published' ? 'تم نشر المحتوى.' : 'تم تحديث حالة المحتوى.', ok: true }); await load(); }
   };
 
-  if (!access.isSuper && roles.length === 0) {
+  if (allowedSections.length === 0) {
     return <div className="bg-white border rounded-2xl p-8 text-center text-gray-600">لا توجد لديك صلاحية لإدارة محتوى أي قسم.</div>;
   }
 
@@ -224,7 +229,7 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
           </select>
         </label>
         <div className="flex items-end">
-          <button type="button" disabled={!scope || loading} onClick={startNew} className="w-full rounded-xl bg-[#1B4D3E] text-white px-5 py-3 font-bold flex items-center justify-center gap-2 disabled:opacity-50"><Plus className="w-4 h-4"/> إضافة محتوى</button>
+          <button type="button" disabled={!scope || loading || !canCreate} onClick={startNew} className="w-full rounded-xl bg-[#1B4D3E] text-white px-5 py-3 font-bold flex items-center justify-center gap-2 disabled:opacity-50"><Plus className="w-4 h-4"/> إضافة محتوى</button>
         </div>
       </div>
 
@@ -258,7 +263,8 @@ export default function ContentManagerPanel({ access, roles, orgs }: { access: A
             <select value={form.status} onChange={e=>setField('status',e.target.value)} className="mt-1 w-full border rounded-xl p-3 bg-white font-normal">
               <option value="draft">مسودة</option>
               <option value="review">إرسال للمراجعة</option>
-              {canPublish && <><option value="published">منشور</option><option value="archived">مؤرشف</option></>}
+              {canPublish && <option value="published">منشور</option>}
+              {canArchive && <option value="archived">مؤرشف</option>}
             </select>
           </label>
           {!canPublish && <p className="text-xs text-gray-500">يمكنك حفظ مسودة أو إرسالها للمراجعة. النشر النهائي متاح لمسؤول النشر فقط.</p>}

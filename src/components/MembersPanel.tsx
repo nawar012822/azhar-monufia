@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Search, ChevronDown, ChevronUp, ShieldCheck, Crown } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { Access, ROLE_AR } from '@/lib/repo';
+import { Access, ROLE_AR, hasPermissionAtScope } from '@/lib/repo';
 import { UserPermissionsPanel } from '@/components/PermissionControlPanel';
 
 type U = {
@@ -59,25 +59,33 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
   const [contentScope, setContentScope] = useState('');
   const PAGE = 30;
   const isSuper = access.isSuper;
+  const iAmOwner = access.isOwner || users.some(u => u.id === access.userId && u.is_owner);
 
-  // owner = the platform admin flagged as owner (looked up from the list itself)
-  const iAmOwner = users.some(u => u.id === access.userId && u.is_owner);
+  const scopes = useMemo(
+    () => orgs.filter(o => o.kind !== 'university' && hasPermissionAtScope(access,o.id,'members.view')),
+    [orgs, access]
+  );
+  const assignScopes = useMemo(
+    () => orgs.filter(o => o.kind !== 'university' && hasPermissionAtScope(access,o.id,'members.assign_role')),
+    [orgs, access]
+  );
+  const revokeScopes = useMemo(
+    () => orgs.filter(o => o.kind !== 'university' && hasPermissionAtScope(access,o.id,'members.revoke_role')),
+    [orgs, access]
+  );
+  const permissionScopes = useMemo(
+    () => orgs.filter(o => o.kind !== 'university' && hasPermissionAtScope(access,o.id,'members.manage_permissions')),
+    [orgs, access]
+  );
+  const sectionScopes = assignScopes;
 
-  const scopes = useMemo(() => {
-    const mine = isSuper ? orgs : orgs.filter(o => access.memberships.some(m => m.role === 'admin' && (() => {
-      const base = orgs.find(x => x.id === m.org_id)?.path; return base && (o.path === base || o.path.startsWith(base + '/'));
-    })()));
-    return mine.filter(o => o.kind !== 'university');
-  }, [orgs, access, isSuper]);
-
-  const sectionScopes = useMemo(() => isSuper ? orgs : scopes, [isSuper, orgs, scopes]);
-
-  useEffect(() => { if (!scope && scopes[0]) setScope(String(scopes[0].id)); }, [scopes]);
   useEffect(() => {
-    if (contentScope || sectionScopes.length === 0) return;
-    const university = sectionScopes.find(o => o.kind === 'university');
-    setContentScope(String((isSuper && university ? university : sectionScopes[0]).id));
-  }, [contentScope, isSuper, sectionScopes]);
+    if ((!scope || !assignScopes.some(o => String(o.id) === scope)) && assignScopes[0]) setScope(String(assignScopes[0].id));
+  }, [assignScopes, scope]);
+  useEffect(() => {
+    if (contentScope && sectionScopes.some(o => String(o.id) === contentScope)) return;
+    setContentScope(sectionScopes[0] ? String(sectionScopes[0].id) : '');
+  }, [contentScope, sectionScopes]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -142,12 +150,23 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
   };
 
   const saveRole = (u: U) => {
-    if (role === 'super') return run('set_super_admin', { p_user: u.id, p_on: true });
-    if (role === 'member') return run('set_user_role', { p_user: u.id, p_role: 'member', p_org: null });
+    if (role === 'super') return iAmOwner ? run('set_super_admin', { p_user: u.id, p_on: true }) : setMsg({ok:false,t:'ترقية المدير العام للمالك فقط.'});
+    if (role === 'member') return (isSuper || revokeScopes.length > 0)
+      ? run('set_user_role', { p_user: u.id, p_role: 'member', p_org: null })
+      : setMsg({ok:false,t:'لا تملك صلاحية إلغاء الأدوار في أي نطاق.'});
+    if (!scope || !hasPermissionAtScope(access,Number(scope),'members.assign_role')) {
+      return setMsg({ok:false,t:'اختر كلية أو قسمًا تملك فيه صلاحية تعيين الأدوار.'});
+    }
+    if (role === 'admin' && !isSuper) return setMsg({ok:false,t:'تعيين مدير كلية أو قسم متاح للمدير العام فقط.'});
     return run('set_user_role', { p_user: u.id, p_role: role, p_org: Number(scope) });
   };
 
-  const roleOptions = ROLE_OPTIONS.filter(([k]) => k === 'member' || k === 'uploader' || k === 'moderator' || (k === 'admin' && isSuper) || (k === 'super' && iAmOwner));
+  const roleOptions = ROLE_OPTIONS.filter(([k]) =>
+    (k === 'member' && (isSuper || revokeScopes.length > 0)) ||
+    ((k === 'uploader' || k === 'moderator') && assignScopes.length > 0) ||
+    (k === 'admin' && isSuper) ||
+    (k === 'super' && iAmOwner)
+  );
   const suspended = (u: U) => !!u.suspended_until && new Date(u.suspended_until) > new Date();
 
   return (
@@ -158,7 +177,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
       </div>
       <p className="text-sm text-gray-500">{isSuper ? `كل المسجلين في الموقع: ${total.toLocaleString('ar-EG')}` : `الأشخاص في نطاقك: ${total.toLocaleString('ar-EG')}`}. الشخص لازم يسجّل بحساب جديد في الموقع الأول عشان يظهر هنا.</p>
 
-      {!isSuper && (
+      {assignScopes.length > 0 && (
         <form onSubmit={addByEmail} className="bg-white p-4 rounded-2xl border flex gap-2">
           <input type="email" dir="ltr" required value={email} onChange={e => setEmail(e.target.value)} placeholder="إيميل شخص مسجّل لإضافة صلاحية له" className="flex-1 p-3 border rounded-xl" />
           <button className="bg-[#1B4D3E] text-white px-5 rounded-xl font-bold">بحث</button>
@@ -201,7 +220,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                               {u.roles.map(r => (
                                 <span key={r.org_id} className="inline-flex items-center gap-2 bg-white border rounded-full pl-1 pr-3 py-1 text-sm">
                                   {ROLE_AR[r.role]} • {r.org}
-                                  <button type="button" onClick={() => run('remove_user_role', { p_user: u.id, p_org: r.org_id }, 'تم إلغاء الدور ✓')} className="w-6 h-6 rounded-full hover:bg-red-50 text-red-600 font-bold" aria-label="إلغاء">×</button>
+                                  {hasPermissionAtScope(access,r.org_id,'members.revoke_role') && <button type="button" onClick={() => run('remove_user_role', { p_user: u.id, p_org: r.org_id }, 'تم إلغاء الدور ✓')} className="w-6 h-6 rounded-full hover:bg-red-50 text-red-600 font-bold" aria-label="إلغاء">×</button>}
                                 </span>
                               ))}
                               {u.is_super && iAmOwner && (
@@ -217,15 +236,15 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                             </select>
                             {['uploader', 'moderator', 'admin'].includes(role) && (
                               <select aria-label="النطاق" value={scope} onChange={e => setScope(e.target.value)} className="p-3 border rounded-xl bg-white flex-1">
-                                {scopes.map(o => <option key={o.id} value={o.id}>{o.kind === 'faculty' ? 'كل أقسام: ' : '— '.repeat(Math.max(0, o.path.split('/').length - 3)) + 'قسم: '}{o.name_ar}</option>)}
+                                {assignScopes.map(o => <option key={o.id} value={o.id}>{o.kind === 'faculty' ? 'كل أقسام: ' : '— '.repeat(Math.max(0, o.path.split('/').length - 3)) + 'قسم: '}{o.name_ar}</option>)}
                               </select>
                             )}
-                            <button type="button" onClick={() => saveRole(u)} className="bg-[#1B4D3E] text-white px-6 py-3 rounded-xl font-bold hover:bg-[#153d31]">حفظ الدور</button>
+                            <button type="button" disabled={role !== 'member' && role !== 'super' && (!scope || !hasPermissionAtScope(access,Number(scope),'members.assign_role'))} onClick={() => saveRole(u)} className="bg-[#1B4D3E] text-white px-6 py-3 rounded-xl font-bold hover:bg-[#153d31] disabled:opacity-40">حفظ الدور</button>
                           </div>
                           {role === 'member' && <p className="text-xs text-gray-500 mt-2">هيشيل كل أدواره ويفضل يعرض ويحمّل بس.</p>}
                         </div>
 
-                        <div className="space-y-3 border-t pt-4">
+                        {assignScopes.length > 0 && <div className="space-y-3 border-t pt-4">
                           <div>
                             <h4 className="font-bold text-gray-800">مسؤوليات أقسام المحتوى</h4>
                             <p className="text-xs text-gray-500 mt-1">صلاحيات مستقلة عن رفع الأبحاث ومراجعتها. مدير القسم يُعيّنه المدير العام فقط.</p>
@@ -235,7 +254,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                               {u.section_roles.map(r => (
                                 <span key={`${r.org_id}-${r.section_key}`} className="inline-flex items-center gap-2 bg-white border rounded-full pl-1 pr-3 py-1 text-xs">
                                   {SECTION_LABEL[r.section_key] || r.section_key} • {SECTION_ROLE_LABEL[r.role] || r.role} • {r.org}
-                                  {(isSuper || r.role !== 'manager') && (
+                                  {(isSuper || (r.role !== 'manager' && hasPermissionAtScope(access,r.org_id,'members.revoke_role'))) && (
                                     <button type="button"
                                       onClick={() => run('remove_section_role', { p_user: u.id, p_org: r.org_id, p_section: r.section_key }, 'تم إلغاء مسؤولية القسم ✓')}
                                       className="w-6 h-6 rounded-full hover:bg-red-50 text-red-600 font-bold"
@@ -260,10 +279,10 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                             <button type="button" disabled={!contentScope} onClick={() => run('set_section_role', { p_user: u.id, p_org: Number(contentScope), p_section: contentSection, p_role: contentRole }, 'تم تعيين مسؤول المحتوى ✓')}
                               className="bg-indigo-700 text-white px-4 py-3 rounded-xl font-bold disabled:opacity-40">تعيين المسؤولية</button>
                           </div>
-                        </div>
+                        </div>}
 
-                        {(iAmOwner || access.canManagePermissions) && !u.is_owner && (
-                          <UserPermissionsPanel userId={u.id} orgs={scopes} />
+                        {permissionScopes.length > 0 && !u.is_owner && (
+                          <UserPermissionsPanel userId={u.id} orgs={permissionScopes} />
                         )}
 
                         {isSuper && (

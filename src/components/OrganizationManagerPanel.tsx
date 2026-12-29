@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { COLLECTIONS } from '@/lib/constants';
-import { Access, slugify } from '@/lib/repo';
+import { Access, slugify, hasPermissionAtScope } from '@/lib/repo';
 import { Archive, Building2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 
 type Org = {
@@ -29,7 +29,7 @@ export default function OrganizationManagerPanel({
   const isOwner = !!access.isOwner;
   const active = useMemo(()=>orgs.filter(o=>!o.archived_at),[orgs]);
   const archived = useMemo(()=>orgs.filter(o=>!!o.archived_at),[orgs]);
-  const parentOptions = adminOrgs.filter(o=>!o.archived_at);
+  const parentOptions = adminOrgs.filter(o=>!o.archived_at && hasPermissionAtScope(access,o.id,'orgs.create'));
 
   const addOrg = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,8 +120,8 @@ export default function OrganizationManagerPanel({
               <p className="mt-1 text-[10px] text-gray-400" dir="ltr">{org.path}</p>
             </div>
             <div className="flex flex-wrap gap-1">
-              <button type="button" onClick={()=>beginEdit(org)} className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-bold hover:bg-gray-50"><Pencil className="h-3.5 w-3.5"/> تعديل</button>
-              {isOwner&&<button type="button" disabled={busy===org.id} onClick={()=>archive(org)} className="inline-flex items-center gap-1 rounded-lg border border-amber-200 px-2.5 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50 disabled:opacity-40"><Archive className="h-3.5 w-3.5"/> أرشفة</button>}
+              {hasPermissionAtScope(access,org.id,'orgs.update') && <button type="button" onClick={()=>beginEdit(org)} className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-bold hover:bg-gray-50"><Pencil className="h-3.5 w-3.5"/> تعديل</button>}
+              {hasPermissionAtScope(access,org.id,'orgs.archive') && <button type="button" disabled={busy===org.id} onClick={()=>archive(org)} className="inline-flex items-center gap-1 rounded-lg border border-amber-200 px-2.5 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50 disabled:opacity-40"><Archive className="h-3.5 w-3.5"/> أرشفة</button>}
             </div>
           </div>
         )}
@@ -131,7 +131,7 @@ export default function OrganizationManagerPanel({
 
   return (
     <div className="space-y-6">
-      <form onSubmit={addOrg} className="space-y-4 rounded-2xl border bg-white p-5">
+      {parentOptions.length > 0 ? <form onSubmit={addOrg} className="space-y-4 rounded-2xl border bg-white p-5">
         <div className="flex items-center gap-2"><Plus className="h-5 w-5 text-[#1B4D3E]"/><h3 className="font-bold text-[#1B4D3E]">إضافة كلية أو قسم جديد</h3></div>
         <select required value={parentId} onChange={e=>setParentId(e.target.value)} className="w-full rounded-xl border p-3">
           <option value="">اختر الجهة الأعلى...</option>
@@ -144,7 +144,7 @@ export default function OrganizationManagerPanel({
         <button disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-[#1B4D3E] px-6 py-3 font-bold text-white disabled:opacity-50">
           <Plus className="h-4 w-4"/>{saving?'جارٍ الإضافة...':'إضافة الجهة'}
         </button>
-      </form>
+      </form> : <p className="rounded-xl border bg-white p-4 text-sm text-gray-500">لا توجد في نطاقك جهة تملك صلاحية إضافة كلية أو قسم.</p>}
 
       <section className="space-y-3">
         <div className="flex items-center justify-between"><h3 className="flex items-center gap-2 font-bold text-gray-900"><Building2 className="h-5 w-5"/> الهيكل النشط</h3><span className="text-xs text-gray-500">{active.length} جهة</span></div>
@@ -152,15 +152,15 @@ export default function OrganizationManagerPanel({
         {active.length===0&&<p className="rounded-xl border bg-white p-6 text-center text-sm text-gray-500">لا توجد جهات نشطة في نطاق إدارتك.</p>}
       </section>
 
-      {isOwner&&<section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+      {(isOwner || archived.some(org=>hasPermissionAtScope(access,org.id,'orgs.restore')))&&<section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
         <div className="flex items-center justify-between gap-3"><h3 className="flex items-center gap-2 font-bold text-amber-950"><Archive className="h-5 w-5"/> الأرشيف والاستعادة</h3><span className="text-xs text-amber-800">{archived.length} جهة مؤرشفة</span></div>
         <p className="text-xs leading-6 text-amber-900">الأرشفة لا تحذف المواد ولا الملفات. الحذف النهائي يظهر فقط بعد الأرشفة، وتمنعه قاعدة البيانات تلقائيًا إذا وُجدت أقسام أو مواد أو أعضاء أو محتوى مرتبط.</p>
         {archived.map(org=>(
           <div key={org.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white p-3">
             <div><p className="font-bold text-gray-900">{org.name_ar}</p><p className="text-[10px] text-gray-400" dir="ltr">{org.path}</p></div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy===org.id} onClick={()=>restore(org)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"><RotateCcw className="h-3.5 w-3.5"/> استعادة</button>
-              <button type="button" disabled={busy===org.id} onClick={()=>hardDelete(org)} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-40"><Trash2 className="h-3.5 w-3.5"/> حذف نهائي آمن</button>
+              {hasPermissionAtScope(access,org.id,'orgs.restore') && <button type="button" disabled={busy===org.id} onClick={()=>restore(org)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"><RotateCcw className="h-3.5 w-3.5"/> استعادة</button>}
+              {isOwner && <button type="button" disabled={busy===org.id} onClick={()=>hardDelete(org)} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-40"><Trash2 className="h-3.5 w-3.5"/> حذف نهائي آمن</button>}
             </div>
           </div>
         ))}

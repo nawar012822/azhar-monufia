@@ -29,65 +29,98 @@ export function flat(r: any) {
 export type Membership = { org_id: number; role: Role; can_publish: boolean };
 export type Access = {
   userId: string | null; isSuper: boolean; isOwner: boolean; memberships: Membership[];
-  best: number;            // highest role rank anywhere (0 = viewer only)
-  canReview: boolean;
-  canUpload: boolean;
-  canViewAllItems: boolean;
-  canManageMembers: boolean;
-  canManagePermissions: boolean;
-  canAssignRoles: boolean;
-  canManageStructure: boolean;
-  canViewStats: boolean;
+  best: number;
+  permissionScopes: Record<number, string[]>;
+  canReview: boolean; canUpload: boolean; canViewAllItems: boolean;
+  canApproveItems: boolean; canRejectItems: boolean; canUpdateItems: boolean; canDeleteItems: boolean;
+  canManageCollections: boolean; canManageMembers: boolean; canManagePermissions: boolean;
+  canAssignRoles: boolean; canManageStructure: boolean; canViewStats: boolean;
+  canManageEditorialContent: boolean;
 };
+
+export function hasPermissionAtScope(access: Access, orgId: number | null | undefined, permission: string): boolean {
+  if (access.isOwner) return true;
+  if (!orgId) return false;
+  return access.permissionScopes[orgId]?.includes(permission) ?? false;
+}
+
+export function hasPermissionSomewhere(access: Access, permission: string): boolean {
+  if (access.isOwner) return true;
+  return Object.values(access.permissionScopes).some((permissions) => permissions.includes(permission));
+}
 
 export async function loadAccess(sb: any): Promise<Access> {
   const { data: { user } } = await sb.auth.getUser();
   const empty: Access = {
-    userId: null, isSuper: false, isOwner: false, memberships: [], best: 0,
-    canReview: false, canUpload: false, canViewAllItems: false, canManageMembers: false,
-    canManagePermissions: false, canAssignRoles: false, canManageStructure: false, canViewStats: false
+    userId: null, isSuper: false, isOwner: false, memberships: [], best: 0, permissionScopes: {},
+    canReview: false, canUpload: false, canViewAllItems: false, canApproveItems: false,
+    canRejectItems: false, canUpdateItems: false, canDeleteItems: false, canManageCollections: false,
+    canManageMembers: false, canManagePermissions: false, canAssignRoles: false,
+    canManageStructure: false, canViewStats: false, canManageEditorialContent: false
   };
   if (!user) return empty;
-  const [{ data: sup }, { data: owner }, { data: mem }] = await Promise.all([
+
+  const [{ data: sup }, { data: owner }, { data: mem }, scopesResult] = await Promise.all([
     sb.rpc('is_platform_admin'),
     sb.rpc('is_owner'),
     sb.from('memberships').select('org_id,role,can_publish').eq('user_id', user.id),
+    sb.rpc('my_permission_scopes')
   ]);
+
   const memberships: Membership[] = mem || [];
   const best = Math.max(0, ...memberships.map(m => ROLE_RANK[m.role] || 0));
   const isSuper = sup === true;
   const isOwner = owner === true;
-  const hasPermission = async (permission: string) => {
-    if (isOwner) return true;
-    if (!memberships.length) return false;
-    const results = await Promise.all(memberships.map(m =>
-      sb.rpc('has_permission', { p_permission: permission, p_org: m.org_id })
-    ));
-    return results.some((result: any) => !result.error && result.data === true);
-  };
-  const [
-    canReview, canUpload, canViewAllItems, canManageMembers,
-    canManagePermissions, canAssignRoles, canCreateOrg, canUpdateOrg, canViewStats
-  ] = await Promise.all([
-    hasPermission('items.review'),
-    hasPermission('items.create'),
-    hasPermission('items.view_all'),
-    hasPermission('members.view'),
-    hasPermission('members.manage_permissions'),
-    hasPermission('members.assign_role'),
-    hasPermission('orgs.create'),
-    hasPermission('orgs.update'),
-    hasPermission('analytics.view'),
-  ]);
+  const permissionScopes: Record<number, string[]> = {};
+  if (!scopesResult.error && Array.isArray(scopesResult.data)) {
+    for (const row of scopesResult.data as { org_id: number; permissions: string[] }[]) {
+      const id = Number(row.org_id);
+      if (Number.isFinite(id)) permissionScopes[id] = Array.isArray(row.permissions) ? row.permissions : [];
+    }
+  } else {
+    // Compatibility fallback for preview databases that have not received the scope RPC yet.
+    const keys = [
+      'items.review','items.create','items.view_all','items.approve','items.reject','items.update','items.delete',
+      'members.view','members.manage_permissions','members.assign_role','members.revoke_role',
+      'orgs.create','orgs.update','orgs.archive','orgs.restore','collections.manage','analytics.view',
+      ...['news','resources','dictionary'].flatMap(section =>
+        ['view','create','update','review','publish','archive','delete'].map(action => 'content.' + section + '.' + action)
+      )
+    ];
+    const ids = [...new Set(memberships.map(m => m.org_id))];
+    await Promise.all(ids.map(async id => {
+      const results = await Promise.all(keys.map(async key => {
+        const { data, error } = await sb.rpc('has_permission', { p_permission: key, p_org: id });
+        return !error && data === true ? key : null;
+      }));
+      permissionScopes[id] = results.filter(Boolean) as string[];
+    }));
+  }
+
+  const allPermissions = Object.values(permissionScopes).flat();
+  const has = (key: string) => isOwner || allPermissions.includes(key);
+  const canManageEditorialContent = ['news','resources','dictionary'].some(section =>
+    ['view','create','update','review','publish','archive','delete'].some(action => has('content.' + section + '.' + action))
+  );
+
   return {
-    userId: user.id, isSuper, isOwner, memberships, best,
-    canReview, canUpload, canViewAllItems, canManageMembers,
-    canManagePermissions, canAssignRoles,
-    canManageStructure: canCreateOrg || canUpdateOrg,
-    canViewStats,
+    userId: user.id, isSuper, isOwner, memberships, best, permissionScopes,
+    canReview: has('items.review'),
+    canUpload: has('items.create'),
+    canViewAllItems: has('items.view_all'),
+    canApproveItems: has('items.approve'),
+    canRejectItems: has('items.reject'),
+    canUpdateItems: has('items.update') || has('items.update_own'),
+    canDeleteItems: has('items.delete'),
+    canManageCollections: has('collections.manage'),
+    canManageMembers: has('members.view'),
+    canManagePermissions: has('members.manage_permissions'),
+    canAssignRoles: has('members.assign_role'),
+    canManageStructure: ['orgs.create','orgs.update','orgs.archive','orgs.restore'].some(has),
+    canViewStats: has('analytics.view'),
+    canManageEditorialContent,
   };
 }
-
 // Descendant org ids (including the node itself) for a path.
 export async function subtreeIds(sb: any, path: string): Promise<number[]> {
   if (!/^[a-z0-9][a-z0-9\-\/]*$/i.test(path)) return [];

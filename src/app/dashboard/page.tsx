@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { ROOT_PATH } from '@/lib/constants';
-import { loadAccess, Access, treeSort, ITEM_SELECT, flat, ROLE_AR, STATUS_AR, ACCESS_AR } from '@/lib/repo';
+import { loadAccess, Access, treeSort, ITEM_SELECT, flat, ROLE_AR, STATUS_AR, ACCESS_AR, hasPermissionAtScope } from '@/lib/repo';
 import MembersPanel from '@/components/MembersPanel';
 import ContentManagerPanel from '@/components/ContentManagerPanel';
 import OrganizationManagerPanel from '@/components/OrganizationManagerPanel';
@@ -27,19 +27,19 @@ export default function DashboardPage() {
   const [q, setQ] = useState('');
   const [msg, setMsg] = useState('');
 
-  const canAdmin = !!access && (access.isOwner || access.canManageStructure || access.canManageMembers || access.canViewStats);
+  const canAdmin = !!access && (access.isOwner || access.canManageStructure || access.canManageMembers || access.canAssignRoles || access.canManagePermissions || access.canViewStats);
 
-  // orgs the current user administers (a role covers everything below it)
+  // The same effective scope matrix drives organization and member administration.
   const adminOrgs = useMemo(() => {
     if (!access) return [];
-    if (access.isSuper) return orgs;
-    const mine = access.memberships.filter(m => m.role === 'admin').map(m => orgs.find(o => o.id === m.org_id)?.path).filter(Boolean) as string[];
-    return orgs.filter(o => mine.some(p => o.path === p || o.path.startsWith(p + '/')));
+    const keys = ['orgs.view','orgs.create','orgs.update','orgs.archive','orgs.restore'];
+    return orgs.filter(o => keys.some(key => hasPermissionAtScope(access, o.id, key)));
   }, [access, orgs]);
 
   const [stats, setStats] = useState<any>(null);
   const [contentRoles, setContentRoles] = useState<{ org_id: number; section_key: string; role: string }[]>([]);
-  const canManageContent = !!access && (access.isOwner || contentRoles.length > 0);
+  const canManageContent = !!access && (access.isOwner || access.canManageEditorialContent || contentRoles.length > 0);
+  const showStats = !!access && (access.isOwner || access.canViewStats);
   const load = async () => {
     const a = await loadAccess(supabase);
     if (!a.userId) { router.push('/login'); return; }
@@ -51,7 +51,7 @@ export default function DashboardPage() {
     const assigned = assignedContentRoles || [];
     setContentRoles(assigned);
     if (!a.canReview && a.best < 3 && !a.isSuper && assigned.length > 0) setTab('content');
-    if (a.canManageStructure || a.canManageMembers || a.isOwner || assigned.length > 0) {
+    if (Object.keys(a.permissionScopes).length > 0 || assigned.length > 0) {
       const { data: o } = await supabase.from('orgs').select('id,parent_id,kind,name_ar,name_en,path,sort,archived_at').or(`path.eq.${ROOT_PATH},path.like.${ROOT_PATH}/%`);
       setOrgs(treeSort(o || []));
     }
@@ -63,8 +63,10 @@ export default function DashboardPage() {
         if (!it || it.length < 500) break;
       }
       setItems(all.map(flat));
-      const { data: st } = await supabase.rpc('dashboard_stats');
-      if (st) setStats(st as any);
+      if (a.isOwner || a.canViewStats) {
+        const { data: st } = await supabase.rpc('dashboard_stats');
+        if (st) setStats(st as any);
+      }
     }
     setLoading(false);
   };
@@ -72,21 +74,29 @@ export default function DashboardPage() {
 
   const flash = (t: string) => { setMsg(t); setTimeout(() => setMsg(''), 6000); };
   const setStatus = async (id: number, status: string) => {
+    const item = items.find(i => i.id === id);
+    if (!item || !access) return;
+    const required = status === 'approved' ? 'items.approve' : status === 'rejected' ? 'items.reject' : 'items.update';
+    if (!hasPermissionAtScope(access, item.org_id, required)) { notify('ليس لديك صلاحية لتغيير حالة هذه المادة في هذا النطاق.'); return; }
     const { error } = await supabase.from('items').update({ status }).eq('id', id);
-    if (error) return notify('خطأ: ' + error.message);
-    setItems(items.map(i => i.id === id ? { ...i, status } : i));
+    if (error) return notify('تعذر تحديث المادة: ' + error.message);
+    setItems(current => current.map(i => i.id === id ? { ...i, status } : i));
   };
-  const setAccessLevel = async (id: number, a: string) => {
-    const { error } = await supabase.from('items').update({ access: a }).eq('id', id);
-    if (error) return notify('خطأ: ' + error.message);
-    setItems(items.map(i => i.id === id ? { ...i, access: a } : i));
+  const setAccessLevel = async (id: number, level: string) => {
+    const item = items.find(i => i.id === id);
+    if (!item || !access || !hasPermissionAtScope(access, item.org_id, 'items.update')) { notify('ليس لديك صلاحية تعديل مستوى إتاحة هذه المادة.'); return; }
+    const { error } = await supabase.from('items').update({ access: level }).eq('id', id);
+    if (error) return notify('تعذر تحديث الإتاحة: ' + error.message);
+    setItems(current => current.map(i => i.id === id ? { ...i, access: level } : i));
   };
   const del = async (id: number) => {
-    if (!confirm('هل أنت متأكد من حذف هذه المادة نهائياً؟')) return;
+    const item = items.find(i => i.id === id);
+    if (!item || !access || !hasPermissionAtScope(access, item.org_id, 'items.delete')) { notify('ليس لديك صلاحية حذف هذه المادة.'); return; }
+    if (!confirm('هل أنت متأكد من حذف هذه المادة نهائيًا؟')) return;
     const { error, count } = await supabase.from('items').delete({ count: 'exact' }).eq('id', id);
-    if (error) return notify('خطأ: ' + error.message);
-    if (!count) return notify('الحذف للمدير فقط.');
-    setItems(items.filter(i => i.id !== id));
+    if (error) return notify('تعذر حذف المادة: ' + error.message);
+    if (!count) return notify('لم يتم حذف المادة؛ راجع الصلاحيات أو حالة السجل.');
+    setItems(current => current.filter(i => i.id !== id));
   };
 
   if (loading) return <div className="min-h-screen flex items-center justify-center bg-slate-50"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#1B4D3E]"></div></div>;
@@ -136,7 +146,7 @@ export default function DashboardPage() {
   if (access.canReview) tabs.push(['review', `صندوق المراجعة${pending.length ? ` (${pending.length})` : ''}`]);
   if (access.canViewAllItems) tabs.push(['materials', 'كل المواد']);
   if (canManageContent) tabs.push(['content', 'إدارة المحتوى']);
-  if (access.canManageMembers) tabs.push(['members', 'الأعضاء']);
+  if (access.canManageMembers || access.canAssignRoles || access.canManagePermissions) tabs.push(['members', 'الأعضاء']);
   if (access.canManageStructure) tabs.push(['structure', 'الكليات والأقسام']);
   if (access.canViewStats) tabs.push(['stats', 'الإحصائيات']);
   if (access.canViewAllItems) tabs.push(['quality', 'جودة البيانات']);
@@ -156,14 +166,14 @@ export default function DashboardPage() {
       </div>
 
       <div className="max-w-5xl mx-auto px-4 -mt-6 relative z-20">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+        {showStats && <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
           {([['بانتظار المراجعة', pendingCount, 'text-amber-600'], ['منشورة', published, 'text-emerald-700'], ['كل المواد', total, 'text-[#1B4D3E]'], ['المشاهدات', views, 'text-sky-700']] as [string, number, string][]).map(([l, n, c]) => (
             <div key={l} className="bg-white rounded-2xl border border-gray-200/80 shadow-sm p-4 text-center fade-up">
               <span className={`block text-2xl md:text-3xl font-bold font-serif ${c}`}>{n.toLocaleString('ar-EG')}</span>
               <span className="text-xs md:text-sm text-gray-500 font-bold">{l}</span>
             </div>
           ))}
-        </div>
+        </div>}
         <div className="bg-white/95 backdrop-blur p-2 rounded-2xl shadow-md border flex gap-2 mb-6 overflow-x-auto sticky top-[72px] z-30">
           {tabs.map(([k, t]) => (
             <button key={k} onClick={() => { setTab(k); setQ(''); }} className={`flex-1 min-w-[110px] py-3 rounded-xl font-bold text-sm transition ${tab === k ? 'bg-[#F8F6F0] shadow-inner text-[#1B4D3E]' : 'text-gray-500 hover:bg-gray-50'}`}>{t}</button>
@@ -189,8 +199,8 @@ export default function DashboardPage() {
                 <p className="text-xs text-gray-400 mb-3">القسم: {i.department}</p>
                 <p className="text-gray-700 text-sm mb-4 line-clamp-2">{i.abstract}</p>
                 <div className="flex gap-3">
-                  <button onClick={() => setStatus(i.id, 'approved')} className="flex-1 bg-green-600 text-white py-2 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-green-700"><CheckCircle className="w-4 h-4" /> نشر</button>
-                  <button onClick={() => setStatus(i.id, 'rejected')} className="flex-1 bg-red-600 text-white py-2 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-red-700"><XCircle className="w-4 h-4" /> رفض</button>
+                  {hasPermissionAtScope(access, i.org_id, 'items.approve') && <button onClick={() => setStatus(i.id, 'approved')} className="flex-1 bg-green-600 text-white py-2 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-green-700"><CheckCircle className="w-4 h-4" /> نشر</button>}
+                  {hasPermissionAtScope(access, i.org_id, 'items.reject') && <button onClick={() => setStatus(i.id, 'rejected')} className="flex-1 bg-red-600 text-white py-2 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-red-700"><XCircle className="w-4 h-4" /> رفض</button>}
                 </div>
               </div>
             ))}
@@ -204,29 +214,33 @@ export default function DashboardPage() {
                 <Link href={`/item/${i.id}`} className="text-xl font-bold text-[#1B4D3E] hover:underline">{i.title}</Link>
                 <p className="text-sm text-gray-500 mb-4">{i.author} • {i.department} • {i.collection}</p>
                 <div className="grid grid-cols-2 gap-3 mb-4">
-                  <div>
+                  {(hasPermissionAtScope(access, i.org_id, 'items.update') || hasPermissionAtScope(access, i.org_id, 'items.approve') || hasPermissionAtScope(access, i.org_id, 'items.reject')) && <div>
                     <label className="text-xs text-gray-500 mb-1 block">حالة النشر</label>
                     <select aria-label="الحالة" value={i.status} onChange={e => setStatus(i.id, e.target.value)} className="w-full p-2 border rounded-lg bg-gray-50 text-sm">
-                      {Object.entries(STATUS_AR).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      {Object.entries(STATUS_AR).filter(([key]) => key === 'approved'
+                        ? hasPermissionAtScope(access, i.org_id, 'items.approve')
+                        : key === 'rejected'
+                          ? hasPermissionAtScope(access, i.org_id, 'items.reject')
+                          : hasPermissionAtScope(access, i.org_id, 'items.update')).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                     </select>
-                  </div>
-                  <div>
+                  </div>}
+                  {hasPermissionAtScope(access, i.org_id, 'items.update') && <div>
                     <label className="text-xs text-gray-500 mb-1 block">مستوى الوصول</label>
                     <select aria-label="الإتاحة" value={i.access} onChange={e => setAccessLevel(i.id, e.target.value)} className="w-full p-2 border rounded-lg bg-gray-50 text-sm">
                       {Object.entries(ACCESS_AR).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                     </select>
-                  </div>
+                  </div>}
                 </div>
-                {canAdmin && <div className="flex justify-end pt-3 border-t"><button onClick={() => del(i.id)} className="flex items-center gap-1 text-red-500 hover:bg-red-50 px-3 py-1.5 rounded-lg text-sm font-bold"><Trash2 className="w-4 h-4" /> حذف</button></div>}
+                {hasPermissionAtScope(access, i.org_id, 'items.delete') && <div className="flex justify-end pt-3 border-t"><button onClick={() => del(i.id)} className="flex items-center gap-1 text-red-500 hover:bg-red-50 px-3 py-1.5 rounded-lg text-sm font-bold"><Trash2 className="w-4 h-4" /> حذف</button></div>}
               </div>
             ))}
             {shown.length === 0 && <p className="text-center text-gray-500 py-10 bg-white rounded-2xl border">لا توجد مواد.</p>}
           </div>
         )}
 
-        {tab === 'members' && canAdmin && <MembersPanel access={access} orgs={orgs} />}
+        {tab === 'members' && (access.canManageMembers || access.canAssignRoles || access.canManagePermissions) && <MembersPanel access={access} orgs={orgs} />}
 
-        {tab === 'structure' && canAdmin && (
+        {tab === 'structure' && access.canManageStructure && (
           <OrganizationManagerPanel
             access={access}
             orgs={orgs}
@@ -254,7 +268,7 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {tab === 'quality' && canAdmin && (
+        {tab === 'quality' && access.canViewAllItems && (
           <div className="space-y-5">
             <div className="bg-[#F7F1E5] border border-[#E6DDC9] rounded-2xl p-4 text-sm text-[#5D533F] leading-7">
               هذا تقرير مراجعة فقط. لا يصحح البيانات ولا يحذفها أو يغيّرها تلقائيًا. افتح سجل المادة وراجع المصدر الأصلي قبل اعتماد أي تعديل.
@@ -290,7 +304,7 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {tab === 'stats' && canAdmin && (
+        {tab === 'stats' && showStats && (
           <div className="space-y-6">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               {[['كل المواد', total], ['منشورة', published], ['قيد المراجعة', pendingCount]].map(([t, n]) => (

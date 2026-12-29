@@ -8,13 +8,18 @@ import { supabase } from '@/lib/supabase';
 import Captcha, { CAPTCHA_SITE_KEY } from '@/components/Captcha';
 import { Mail, Lock, Eye, EyeOff, User, Loader2 } from 'lucide-react';
 
-function friendly(e: { message: string; status?: number; code?: string }) {
-  const m = (e.message || '').toLowerCase();
-  if (e.status === 429 || m.includes('rate limit') || m.includes('seconds')) return 'محاولات كثيرة، انتظر قليلًا ثم حاول مرة أخرى.';
+function friendly(e: unknown) {
+  const err = e as { message?: string; status?: number; code?: string };
+  const m = String(err?.message || '').toLowerCase();
+  if (err?.status === 429 || m.includes('rate limit') || m.includes('seconds')) return 'محاولات كثيرة، انتظر قليلًا ثم حاول مرة أخرى.';
+  if (m.includes('captcha') || m.includes('turnstile')) return 'اختبار التحقق الأمني لم يكتمل. أعد إظهاره ثم حاول مرة أخرى.';
   if (m.includes('password')) return 'كلمة المرور ضعيفة: استخدم ٨ أحرف على الأقل.';
   if (m.includes('invalid') && m.includes('email')) return 'البريد الإلكتروني غير صالح.';
-  return 'تعذر إنشاء الحساب الآن، حاول لاحقًا.';
+  if (m.includes('fetch') || m.includes('network') || m.includes('timeout')) return 'تعذّر الاتصال بخدمة الحسابات. افحص الإنترنت وحاول مرة أخرى.';
+  return 'تعذر إنشاء الحساب الآن. حاول مرة أخرى بعد قليل.';
 }
+
+
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -31,48 +36,75 @@ export default function RegisterPage() {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (CAPTCHA_SITE_KEY && !captcha) { setErrorMsg('أكمل اختبار التحقق أولا.'); return; }
+    if (!CAPTCHA_SITE_KEY) { setErrorMsg('خدمة التحقق الأمني غير مهيأة لهذه النسخة. أبلغ إدارة الموقع.'); return; }
+    if (!captcha) { setErrorMsg('أكمل اختبار التحقق الأمني الظاهر أعلى النموذج أولًا.'); return; }
+    if (form.password.length < 8) { setErrorMsg('كلمة المرور لازم تكون ٨ أحرف على الأقل.'); return; }
     setLoading(true);
     setErrorMsg('');
-
-    const { data, error } = await supabase.auth.signUp({
-      email: form.email.trim(),
-      password: form.password,
-      options: { data: { full_name: form.fullName }, ...(captcha ? { captchaToken: captcha } : {}) }
-    });
-    setCk(k => k + 1);
-
-    if (error) {
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: form.email.trim(),
+        password: form.password,
+        options: { data: { full_name: form.fullName.trim() }, captchaToken: captcha }
+      });
+      setCk(k => k + 1);
+      if (error) { setErrorMsg(friendly(error)); return; }
+      if (data.session) {
+        notify('تم إنشاء الحساب بنجاح');
+        router.push('/');
+        return;
+      }
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        setErrorMsg('هذا البريد مسجّل بالفعل. سجّل الدخول أو استخدم «نسيت كلمة المرور».');
+        return;
+      }
+      if (data.user?.email_confirmed_at) {
+        notify('تم إنشاء الحساب بنجاح! يرجى تسجيل الدخول.');
+        router.push('/login');
+        return;
+      }
+      setStep('code');
+      setCool(60);
+    } catch (error) {
       setErrorMsg(friendly(error));
+    } finally {
       setLoading(false);
-      return;
     }
-    if (data.session) { notify('تم إنشاء الحساب بنجاح'); router.push('/'); return; }
-    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-      setErrorMsg('هذا البريد مسجّل بالفعل. سجّل الدخول أو استخدم «نسيت كلمة المرور».');
-      setLoading(false);
-      return;
-    }
-    if (data.user?.email_confirmed_at) { notify('تم إنشاء الحساب بنجاح! يرجى تسجيل الدخول.'); router.push('/login'); return; }
-    setStep('code'); setCool(60); setLoading(false);
   };
-
   const verify = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true); setErrorMsg('');
-    const { error } = await supabase.auth.verifyOtp({ email: form.email.trim(), token: code.trim(), type: 'signup' });
-    if (error) { setErrorMsg('الكود غير صحيح أو انتهت صلاحيته.'); setLoading(false); return; }
-    notify('تم تأكيد بريدك وإنشاء الحساب بنجاح'); router.push('/');
-  };
-
-  const resend = async () => {
-    if (cool > 0) return;
+    setLoading(true);
     setErrorMsg('');
-    if (CAPTCHA_SITE_KEY && !captcha) { setErrorMsg('أكمل اختبار التحقق أولا.'); return; }
-    const { error } = await supabase.auth.resend({ type: 'signup', email: form.email.trim(), options: captcha ? { captchaToken: captcha } : undefined });
-    setCk(k => k + 1);
-    if (error) { setErrorMsg(friendly(error)); return; }
-    setCool(60); notify('أرسلنا كودًا جديدًا إلى بريدك');
+    try {
+      const { error } = await supabase.auth.verifyOtp({ email: form.email.trim(), token: code.trim(), type: 'signup' });
+      if (error) { setErrorMsg(friendly(error)); return; }
+      notify('تم تأكيد بريدك وإنشاء الحساب بنجاح');
+      router.push('/');
+    } catch (error) {
+      setErrorMsg(friendly(error));
+    } finally {
+      setLoading(false);
+    }
+  };
+  const resend = async () => {
+    if (cool > 0 || loading) return;
+    setErrorMsg('');
+    if (!CAPTCHA_SITE_KEY) { setErrorMsg('خدمة التحقق الأمني غير مهيأة لهذه النسخة. أبلغ إدارة الموقع.'); return; }
+    if (!captcha) { setErrorMsg('أكمل اختبار التحقق الأمني أولًا لإعادة إرسال الكود.'); return; }
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup', email: form.email.trim(), options: { captchaToken: captcha }
+      });
+      setCk(k => k + 1);
+      if (error) { setErrorMsg(friendly(error)); return; }
+      setCool(60);
+      notify('أرسلنا كودًا جديدًا إلى بريدك');
+    } catch (error) {
+      setErrorMsg(friendly(error));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

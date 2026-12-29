@@ -241,12 +241,12 @@ export function RoleDefaultsPanel() {
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-bold">{row.label_ar} {row.dangerous && <span className="text-[10px] text-amber-700">• حساسة</span>}</p>
                       <p className={`mt-1 text-[10px] font-bold ${ACTIVE_PERMISSIONS.has(row.permission_key) ? 'text-emerald-700' : 'text-gray-400'}`}>
-                        {ACTIVE_PERMISSIONS.has(row.permission_key) ? 'مربوطة بالعمليات الفعلية' : 'معرّفة في الكتالوج لكنها لم تُربط بعد، لذلك لا يمكن تفعيلها'}
+                        {ACTIVE_PERMISSIONS.has(row.permission_key) ? 'مربوطة بالعمليات الفعلية' : 'قيد الربط — لا يمكن تفعيلها قبل ربطها بالعملية الفعلية'}
                       </p>
                       <p className="mt-1 text-xs leading-5 text-gray-500">{row.description_ar}</p>
                       <p className="mt-1 text-[10px] text-gray-500">{row.permission_key}</p>
                     </div>
-                    <PermissionSwitch checked={row.enabled} disabled={row.owner_only || busy === row.permission_key} onChange={v => update(row, v)} />
+                    <PermissionSwitch checked={row.enabled} disabled={row.owner_only || !ACTIVE_PERMISSIONS.has(row.permission_key) || busy === row.permission_key} onChange={v => update(row, v)} />
                   </div>
                 ))}
               </div>
