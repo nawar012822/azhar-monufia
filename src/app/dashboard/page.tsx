@@ -148,7 +148,7 @@ export default function DashboardPage() {
   if (access.canReview) tabs.push(['review', `صندوق المراجعة${pending.length ? ` (${pending.length})` : ''}`]);
   if (access.canViewAllItems) tabs.push(['materials', 'كل المواد']);
   if (canManageContent) tabs.push(['content', 'إدارة المحتوى']);
-  if (access.canManageMembers || access.canAssignRoles || access.canManagePermissions) tabs.push(['members', 'الأعضاء']);
+  if (access.canManageMembers || access.canAssignRoles || access.canManagePermissions) tabs.push(['members', 'الأعضاء وتوزيع الأدوار']);
   if (access.canManageStructure) tabs.push(['structure', 'الكليات والأقسام']);
   if (access.canViewStats) tabs.push(['stats', 'الإحصائيات']);
   if (access.canViewAllItems) tabs.push(['quality', 'جودة البيانات']);
@@ -255,12 +255,22 @@ export default function DashboardPage() {
 
         {tab === 'control' && access.isOwner && (
           <div className="space-y-5">
-            <div className="rounded-2xl border bg-white p-5">
-              <h2 className="text-xl font-bold text-[#1B4D3E]">مركز تحكم المالك</h2>
-              <p className="mt-2 text-sm leading-7 text-gray-600">
-                من هنا تعدّل القوالب الافتراضية لأدوار الموقع، وتراجع سجل تغييرات الصلاحيات والهيكل. تخصيص مستخدم بعينه موجود داخل بطاقة المستخدم في تبويب الأعضاء.
-                حساب المالك نفسه محمي ولا يمكن سحب صلاحياته أو تحويل ملكية الموقع من هذه الشاشة.
-              </p>
+            <div className="rounded-2xl border bg-white p-5 space-y-4">
+              <div>
+                <h2 className="text-xl font-bold text-[#1B4D3E]">مركز إدارة الموقع والصلاحيات</h2>
+                <p className="mt-2 text-sm leading-7 text-gray-600">
+                  التوزيع اليومي بسيط: افتح إدارة الأعضاء، ابحث عن الشخص ببريده، اختر نطاق الكلية أو القسم، ثم عيّن له الدور المناسب. قوالب الأدوار أدناه تحدد ما يمنحه كل دور تلقائيًا، ويمكن بعد ذلك تخصيص صلاحيات شخص بعينه.
+                  حساب المالك محمي ولا يمكن سحب صلاحياته أو تحويل ملكية الموقع من هذه الشاشة.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setTab('members')} className="rounded-xl bg-[#1B4D3E] px-4 py-3 text-sm font-bold text-white hover:bg-[#153d31]">
+                  إدارة الأعضاء وتوزيع الأدوار
+                </button>
+                {access.canManageStructure && <button type="button" onClick={() => setTab('structure')} className="rounded-xl border px-4 py-3 text-sm font-bold text-[#1B4D3E] hover:bg-gray-50">
+                  إدارة الكليات والأقسام
+                </button>}
+              </div>
             </div>
             <RoleDefaultsPanel />
             <PermissionAuditPanel orgs={orgs} />
