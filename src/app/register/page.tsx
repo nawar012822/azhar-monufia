@@ -11,12 +11,25 @@ import { Mail, Lock, Eye, EyeOff, User, Loader2 } from 'lucide-react';
 function friendly(e: unknown) {
   const err = e as { message?: string; status?: number; code?: string };
   const m = String(err?.message || '').toLowerCase();
-  if (err?.status === 429 || m.includes('rate limit') || m.includes('seconds')) return 'محاولات كثيرة، انتظر قليلًا ثم حاول مرة أخرى.';
+  const code = String(err?.code || '').toLowerCase();
+
+  if (err?.status === 429 || code.includes('rate_limit') || m.includes('rate limit') || m.includes('seconds')) {
+    return 'محاولات كثيرة أو رسائل تأكيد كثيرة. انتظر قليلًا ثم حاول مرة أخرى.';
+  }
+  if (m.includes('535') || m.includes('smtp') || m.includes('badcredentials') || m.includes('confirmation email') || m.includes('confirmation mail')) {
+    return 'تعذّر إرسال رسالة تأكيد البريد من خدمة البريد بالموقع. المشكلة في إعدادات إرسال البريد، وليست في البيانات التي أدخلتها. أبلغ إدارة الموقع.';
+  }
+  if (code === 'unexpected_failure' || (Number(err?.status) >= 500)) {
+    return 'حدث عطل داخلي أثناء إنشاء الحساب أو إرسال رسالة التأكيد. حاول لاحقًا، وإذا استمر العطل فأبلغ إدارة الموقع.';
+  }
+  if (m.includes('already registered') || m.includes('user already exists') || m.includes('already been registered')) {
+    return 'هذا البريد مسجّل بالفعل. سجّل الدخول أو استخدم «نسيت كلمة المرور».';
+  }
   if (m.includes('captcha') || m.includes('turnstile')) return 'اختبار التحقق الأمني لم يكتمل. أعد إظهاره ثم حاول مرة أخرى.';
   if (m.includes('password')) return 'كلمة المرور ضعيفة: استخدم ٨ أحرف على الأقل.';
   if (m.includes('invalid') && m.includes('email')) return 'البريد الإلكتروني غير صالح.';
   if (m.includes('fetch') || m.includes('network') || m.includes('timeout')) return 'تعذّر الاتصال بخدمة الحسابات. افحص الإنترنت وحاول مرة أخرى.';
-  return 'تعذر إنشاء الحساب الآن. حاول مرة أخرى بعد قليل.';
+  return 'تعذر إنشاء الحساب الآن. حاول مرة أخرى بعد قليل أو تواصل مع إدارة الموقع.';
 }
 
 
