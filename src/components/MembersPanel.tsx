@@ -122,7 +122,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
 
   const load = useCallback(async () => {
     setLoading(true);
-    const contentPromise = scopes.length > 0
+    const contentPromise = contentScopes.length > 0
       ? supabase.from('section_memberships').select('user_id,org_id,section_key,role')
       : Promise.resolve({ data: [], error: null });
     const [usersResult, contentResult] = await Promise.all([
@@ -147,7 +147,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
       }
     }
     setLoading(false);
-  }, [q, page, orgs, scopes]);
+  }, [q, page, orgs, scopes, contentScopes]);
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
 
   const run = async (fn: string, args: any, ok = 'تم الحفظ ✓') => {
@@ -170,8 +170,8 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
 
   const badge = (u: U) => {
     const b: { t: string; c: string }[] = [];
-    if (u.is_owner) b.push({ t: 'صاحب الموقع', c: 'bg-[#1B4D3E] text-white' });
-    else if (u.is_super) b.push({ t: 'مدير عام', c: 'bg-red-100 text-red-700' });
+    if (u.is_owner) b.push({ t: 'مالك المنصة', c: 'bg-[#1B4D3E] text-white' });
+    else if (u.is_super) b.push({ t: 'مدير الجامعة المفوض', c: 'bg-red-100 text-red-700' });
     u.roles.forEach(r => b.push({ t: `${r.role === 'admin' ? (r.kind === 'faculty' ? 'مدير الكلية' : 'رئيس القسم') : (ROLE_AR[r.role] || r.role)} • ${r.org}`, c: r.role === 'admin' ? 'bg-amber-100 text-amber-800' : r.role === 'moderator' ? 'bg-blue-100 text-blue-700' : r.role === 'supervisor' ? 'bg-violet-100 text-violet-700' : 'bg-emerald-100 text-emerald-700' }));
     u.section_roles.forEach(r => b.push({
       t: `${SECTION_ROLE_LABEL[r.role] || r.role} • ${SECTION_LABEL[r.section_key] || r.section_key}`,
@@ -365,7 +365,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                           {role === 'member' && <p className="text-xs text-gray-500 mt-2">سيؤدي ذلك إلى إزالة أدواره في النطاقات، مع بقائه عضوًا عاديًا.</p>}
                         </div>}
 
-                        {assignScopes.length > 0 && <div className="space-y-3 border-t pt-4">
+                        {contentScopes.length > 0 && <div className="space-y-3 border-t pt-4">
                           <div>
                             <h4 className="font-bold text-gray-800">مسؤوليات أقسام المحتوى</h4>
                             <p className="text-xs text-gray-500 mt-1">صلاحيات مستقلة عن رفع الأبحاث ومراجعتها. مدير القسم يُعيّنه المدير العام فقط.</p>
@@ -375,7 +375,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                               {u.section_roles.map(r => (
                                 <span key={`${r.org_id}-${r.section_key}`} className="inline-flex items-center gap-2 bg-white border rounded-full pl-1 pr-3 py-1 text-xs">
                                   {SECTION_LABEL[r.section_key] || r.section_key} • {SECTION_ROLE_LABEL[r.role] || r.role} • {r.org}
-                                  {(isSuper || (r.role !== 'manager' && hasPermissionAtScope(access,r.org_id,'members.revoke_role'))) && (
+                                  {(isSuper || (r.role !== 'manager' && isLocalHead(Number(r.org_id)))) && (
                                     <button type="button"
                                       onClick={() => run('remove_section_role', { p_user: u.id, p_org: r.org_id, p_section: r.section_key }, 'تم إلغاء مسؤولية القسم ✓')}
                                       className="w-6 h-6 rounded-full hover:bg-red-50 text-red-600 font-bold"
