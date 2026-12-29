@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Search, ChevronDown, ChevronUp, ShieldCheck, Crown } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Access, ROLE_AR } from '@/lib/repo';
+import { UserPermissionsPanel } from '@/components/PermissionControlPanel';
 
 type U = {
   id: string; email: string; full_name: string | null; created_at: string; last_sign_in_at: string | null;
@@ -260,6 +261,10 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                               className="bg-indigo-700 text-white px-4 py-3 rounded-xl font-bold disabled:opacity-40">تعيين المسؤولية</button>
                           </div>
                         </div>
+
+                        {iAmOwner && !u.is_owner && (
+                          <UserPermissionsPanel userId={u.id} orgs={orgs} />
+                        )}
 
                         {isSuper && (
                           <div className="space-y-4">
