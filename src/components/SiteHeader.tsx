@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { loadAccess, Access } from '@/lib/repo';
 import { mergeLocalIntoAccount } from '@/lib/local-library';
 
-const LINKS: [string, string][] = [['/', 'الرئيسية'], ['/search', 'البحث'], ['/my-library', 'مكتبتي'], ['/services', 'مركز المعرفة'], ['/about', 'عن المستودع'], ['/contact', 'اتصل بنا']];
+const LINKS: [string, string][] = [['/', 'الرئيسية'], ['/search', 'البحث'], ['/my-library', 'مكتبتي'], ['/services', 'مركز المعرفة'], ['/about', 'عن المستودع'], ['/presentation', 'العرض التوضيحي'], ['/contact', 'اتصل بنا']];
 
 export default function SiteHeader() {
   const path = usePathname();
