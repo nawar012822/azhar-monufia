@@ -10,7 +10,7 @@ type U = {
   id: string; email: string; full_name: string | null; created_at: string; last_sign_in_at: string | null;
   is_owner: boolean; is_super: boolean; banned: boolean; suspended_until: string | null;
   no_download: boolean; no_upload: boolean;
-  roles: { org_id: number; org: string; path: string; role: string; can_publish: boolean }[];
+  roles: { org_id: number; org: string; path: string; kind: string; role: string; can_publish: boolean }[];
   section_roles: { org_id: number; org: string; path: string; section_key: string; role: string }[];
 };
 
@@ -26,11 +26,13 @@ const SECTION_ROLE_LABEL: Record<string, string> = {
 };
 
 const ROLE_OPTIONS: [string, string, string][] = [
-  ['member', 'عضو عادي', 'يستخدم الموقع ويطّلع على المواد المتاحة للعامة.'],
-  ['uploader', 'رافع مواد', 'يرفع المواد العلمية ويعدّل إيداعاته فقط؛ وتظل المواد قيد المراجعة قبل النشر.'],
-  ['moderator', 'مراجع', 'يراجع الإيداعات في النطاق المحدد ويعتمدها أو يرفضها؛ لا يرفع ولا يعدّل بيانات المواد.'],
-  ['admin', 'مدير كلية أو قسم', 'يدير المواد والأعضاء والتصنيفات والإحصائيات داخل نطاق الكلية أو القسم المخصص له.'],
-  ['super', 'مدير عام', 'إدارة عامة على مستوى الجامعة؛ تعيينه وإلغاؤه للمالك فقط.'],
+  ['member', 'عضو عادي', 'تصفح واستخدام الخدمات المتاحة دون صلاحيات إدارية.'],
+  ['uploader', 'رافع مواد', 'يرفع المواد العلمية ويتابع إيداعاته فقط.'],
+  ['moderator', 'مراجع', 'يراجع المواد ويعتمدها أو يرفضها دون تعديل بياناتها.'],
+  ['supervisor', 'مشرف قسم', 'يدير المراجعين ورافعي المواد داخل قسمه، ولا يعيّن رئيسًا أو مشرفًا آخر.'],
+  ['admin', 'مدير الكلية / رئيس القسم', 'رئيس واحد لكل كلية أو قسم؛ التعيين يتم من المدير المباشر الأعلى.'],
+  ['super', 'مدير الجامعة المفوض', 'صلاحيات عامة لإدارة الجامعة؛ يعيّنه المالك ويستطيع المالك إلغاءه.'],
+  ['owner', 'مالك مشارك', 'ملكية كاملة مشتركة؛ الإضافة أو التنازل لا ينفذهما إلا مالك حالي.'],
 ];
 
 function Switch({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
@@ -57,6 +59,8 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
   const [contentSection, setContentSection] = useState('news');
   const [contentRole, setContentRole] = useState('editor');
   const [contentScope, setContentScope] = useState('');
+  const [leadership, setLeadership] = useState<any[]>([]);
+  const [leadershipLoading, setLeadershipLoading] = useState(false);
   const PAGE = 30;
   const isSuper = access.isSuper;
   const iAmOwner = access.isOwner || users.some(u => u.id === access.userId && u.is_owner);
@@ -77,15 +81,40 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
     () => orgs.filter(o => o.kind !== 'university' && hasPermissionAtScope(access,o.id,'members.manage_permissions')),
     [orgs, access]
   );
-  const sectionScopes = assignScopes;
+  const isLocalHead = (orgId: number) => access.memberships.some(m => m.org_id === orgId && m.role === 'admin');
+  const isLocalSupervisor = (orgId: number) => access.memberships.some(m => m.org_id === orgId && m.role === 'supervisor');
+  const scopeOptionsForRole = (key: string) => assignScopes.filter(o => {
+    if (isSuper) return o.kind !== 'university';
+    if (key === 'admin') return o.kind !== 'university' && !!o.parent_id && isLocalHead(Number(o.parent_id));
+    if (key === 'supervisor') return o.kind === 'department' && isLocalHead(Number(o.id));
+    if (key === 'moderator' || key === 'uploader') return isLocalHead(Number(o.id)) || isLocalSupervisor(Number(o.id));
+    return false;
+  });
+  const contentScopes = useMemo(() => assignScopes.filter(o => isSuper || isLocalHead(Number(o.id))), [assignScopes, isSuper, access.memberships]);
+  const roleOptions = ROLE_OPTIONS.filter(([key]) => {
+    if (key === 'member') return isSuper;
+    if (key === 'super' || key === 'owner') return iAmOwner;
+    return scopeOptionsForRole(key).length > 0;
+  });
+  const scopeOptions = scopeOptionsForRole(role);
 
   useEffect(() => {
-    if ((!scope || !assignScopes.some(o => String(o.id) === scope)) && assignScopes[0]) setScope(String(assignScopes[0].id));
-  }, [assignScopes, scope]);
+    if ((!scope || !scopeOptions.some(o => String(o.id) === scope)) && scopeOptions[0]) setScope(String(scopeOptions[0].id));
+    if (scopeOptions.length === 0 && scope) setScope('');
+  }, [scopeOptions, scope]);
   useEffect(() => {
-    if (contentScope && sectionScopes.some(o => String(o.id) === contentScope)) return;
-    setContentScope(sectionScopes[0] ? String(sectionScopes[0].id) : '');
-  }, [contentScope, sectionScopes]);
+    if (contentScope && contentScopes.some(o => String(o.id) === contentScope)) return;
+    setContentScope(contentScopes[0] ? String(contentScopes[0].id) : '');
+  }, [contentScope, contentScopes]);
+
+  const loadLeadership = useCallback(async () => {
+    setLeadershipLoading(true);
+    const { data, error } = await supabase.rpc('management_tree');
+    if (!error) setLeadership(data || []);
+    else setMsg({ ok: false, t: 'تعذر تحميل شجرة المسؤولية: ' + error.message });
+    setLeadershipLoading(false);
+  }, []);
+  useEffect(() => { loadLeadership(); }, [loadLeadership]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -123,7 +152,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
       const m = error.message;
       setMsg({ ok: false, t: m.includes('owner') ? 'صاحب الموقع لا يمكن تغيير صلاحياته.' : m.includes('last administrator') ? 'لازم يفضل مدير واحد على الأقل.' : m.includes('give the person a role') ? 'أعطِ الشخص دور (رافع مواد أو أكثر) الأول.' : 'تعذر الحفظ: ' + m });
     } else setMsg({ ok: true, t: ok });
-    await load();
+    await Promise.all([load(), loadLeadership()]);
     setTimeout(() => setMsg(null), 5000);
   };
 
@@ -139,7 +168,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
     const b: { t: string; c: string }[] = [];
     if (u.is_owner) b.push({ t: 'صاحب الموقع', c: 'bg-[#1B4D3E] text-white' });
     else if (u.is_super) b.push({ t: 'مدير عام', c: 'bg-red-100 text-red-700' });
-    u.roles.forEach(r => b.push({ t: `${ROLE_AR[r.role]} • ${r.org}`, c: r.role === 'admin' ? 'bg-amber-100 text-amber-800' : r.role === 'moderator' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700' }));
+    u.roles.forEach(r => b.push({ t: `${r.role === 'admin' ? (r.kind === 'faculty' ? 'مدير الكلية' : 'رئيس القسم') : (ROLE_AR[r.role] || r.role)} • ${r.org}`, c: r.role === 'admin' ? 'bg-amber-100 text-amber-800' : r.role === 'moderator' ? 'bg-blue-100 text-blue-700' : r.role === 'supervisor' ? 'bg-violet-100 text-violet-700' : 'bg-emerald-100 text-emerald-700' }));
     u.section_roles.forEach(r => b.push({
       t: `${SECTION_ROLE_LABEL[r.role] || r.role} • ${SECTION_LABEL[r.section_key] || r.section_key}`,
       c: r.role === 'manager' ? 'bg-violet-100 text-violet-800' : r.role === 'publisher' ? 'bg-sky-100 text-sky-800' : 'bg-indigo-50 text-indigo-700'
@@ -152,28 +181,83 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
     return b;
   };
 
-  const saveRole = (u: U) => {
-    if (role === 'super') return iAmOwner ? run('set_super_admin', { p_user: u.id, p_on: true }) : setMsg({ok:false,t:'ترقية المدير العام للمالك فقط.'});
+  const saveRole = async (u: U) => {
+    if (role === 'owner') return iAmOwner
+      ? run('set_platform_owner', { p_user: u.id, p_on: true, p_keep_platform_admin: false }, 'تمت إضافة مالك مشارك ✓')
+      : setMsg({ ok: false, t: 'إضافة مالك مشارك متاحة للمالك الحالي فقط.' });
+    if (role === 'super') return iAmOwner
+      ? run('set_super_admin', { p_user: u.id, p_on: true }, 'تم تعيين مدير الجامعة المفوض ✓')
+      : setMsg({ ok: false, t: 'تعيين مدير الجامعة المفوض للمالك فقط.' });
     if (role === 'member') return isSuper
       ? run('set_user_role', { p_user: u.id, p_role: 'member', p_org: null })
-      : setMsg({ok:false,t:'إزالة كل الأدوار العامة للمدير العام فقط؛ استخدم إلغاء الدور داخل النطاق المسموح لك.'});
-    if (!scope || !hasPermissionAtScope(access,Number(scope),'members.assign_role')) {
-      return setMsg({ok:false,t:'اختر كلية أو قسمًا تملك فيه صلاحية تعيين الأدوار.'});
+      : setMsg({ ok: false, t: 'إزالة كل الأدوار العامة للمدير المفوض فقط؛ استخدم إلغاء الدور داخل نطاقك.' });
+    if (!scope || !scopeOptions.some(o => String(o.id) === scope) || !hasPermissionAtScope(access,Number(scope),'members.assign_role')) {
+      return setMsg({ ok: false, t: 'اختر نطاقًا يسمح دورك الإداري بالتعيين داخله.' });
     }
-    if (role === 'admin' && !isSuper) return setMsg({ok:false,t:'تعيين مدير كلية أو قسم متاح للمدير العام فقط.'});
-    return run('set_user_role', { p_user: u.id, p_role: role, p_org: Number(scope) });
+    if (role === 'admin') {
+      const args = { p_user: u.id, p_org: Number(scope), p_replace: false };
+      const first = await supabase.rpc('assign_org_leader', args);
+      if (first.error && first.error.message.includes('scope already has an assigned manager')) {
+        if (!window.confirm('هذا النطاق له مدير/رئيس حالي. هل تؤكد نقل التكليف إليه واستبدال المسؤول الحالي؟')) {
+          setMsg({ ok: false, t: 'لم يتم تغيير المسؤول الحالي.' });
+          return;
+        }
+        const second = await supabase.rpc('assign_org_leader', { ...args, p_replace: true });
+        if (second.error) setMsg({ ok: false, t: 'تعذر نقل التكليف: ' + second.error.message });
+        else setMsg({ ok: true, t: 'تم نقل تكليف المدير/رئيس القسم بنجاح ✓' });
+      } else if (first.error) {
+        setMsg({ ok: false, t: 'تعذر تعيين المسؤول: ' + first.error.message });
+      } else setMsg({ ok: true, t: 'تم تعيين المسؤول ✓' });
+      await Promise.all([load(), loadLeadership()]);
+      setTimeout(() => setMsg(null), 5000);
+      return;
+    }
+    return run('set_user_role', { p_user: u.id, p_role: role, p_org: Number(scope) },
+      role === 'supervisor' ? 'تم تعيين مشرف القسم ✓' : 'تم تعيين الدور ✓');
   };
-
-  const roleOptions = ROLE_OPTIONS.filter(([k]) =>
-    (k === 'member' && isSuper) ||
-    ((k === 'uploader' || k === 'moderator') && assignScopes.length > 0) ||
-    (k === 'admin' && isSuper) ||
-    (k === 'super' && iAmOwner)
-  );
   const suspended = (u: U) => !!u.suspended_until && new Date(u.suspended_until) > new Date();
 
   return (
     <div className="space-y-4">
+      {(leadership.length > 0 || leadershipLoading) && (
+        <section className="rounded-2xl border border-emerald-200 bg-white p-4 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="font-bold text-[#174633]">شجرة المسؤولية الإدارية</h3>
+              <p className="mt-1 text-xs text-gray-500">مدير واحد لكل كلية، ورئيس واحد لكل قسم، ومشرفون متعددون داخل القسم.</p>
+            </div>
+            <button type="button" onClick={loadLeadership} className="rounded-lg border px-3 py-2 text-xs font-bold text-[#1B4D3E]">تحديث</button>
+          </div>
+          {leadershipLoading ? <p className="py-3 text-center text-sm text-gray-500">جارٍ تحميل الهيكل الإداري...</p> : (
+            <div className="space-y-2">
+              {leadership.map((node:any) => (
+                <div key={node.org_id} className="rounded-xl border border-gray-100 bg-gray-50 p-3" style={{ marginRight: Math.max(0,String(node.path).split('/').length-2)*14 }}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-sm text-gray-800">{node.kind === 'faculty' ? 'مدير الكلية' : 'رئيس القسم'} • {node.name_ar}</p>
+                      <p className="mt-1 text-xs text-gray-500">
+                        {node.leader_name || node.leader_email || 'لم يُعيّن مسؤول لهذا النطاق بعد'}
+                        {node.leader_email && node.leader_name ? ' • ' + node.leader_email : ''}
+                      </p>
+                    </div>
+                    <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${node.leader_user_id ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                      {node.leader_user_id ? 'مسؤول معيّن' : 'شاغر'}
+                    </span>
+                  </div>
+                  {node.supervisors?.length > 0 && (
+                    <div className="mt-2 border-t border-gray-200 pt-2">
+                      <p className="text-[11px] font-bold text-violet-800">مشرفو القسم ({node.supervisors.length})</p>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {node.supervisors.map((v:any)=><span key={v.user_id} className="rounded-full bg-violet-50 px-2.5 py-1 text-[11px] text-violet-800">{v.name || v.email}</span>)}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
       <div className="relative">
         <Search className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 w-5 h-5" />
         <input value={q} onChange={e => { setQ(e.target.value); setPage(0); }} placeholder="ابحث بالإيميل أو الاسم..." className="w-full py-3 pr-12 pl-4 rounded-xl border bg-white focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]" />
@@ -193,7 +277,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
         <div className="space-y-3">
           {users.map(u => {
             const isOpen = open === u.id;
-            const locked = u.is_owner || (u.is_super && !iAmOwner) || u.id === access.userId && !iAmOwner;
+            const locked = (u.is_super && !iAmOwner) || (u.id === access.userId && !iAmOwner);
             return (
               <div key={u.id} className={`bg-white rounded-2xl border ${u.banned ? 'border-red-300' : ''}`}>
                 <button type="button" onClick={() => { setOpen(isOpen ? null : u.id); setRole('uploader'); setDays('0'); }} className="w-full text-right p-5 flex items-start justify-between gap-3">
@@ -211,7 +295,30 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                 {isOpen && (
                   <div className="border-t px-5 pb-5 pt-4 space-y-5 bg-gray-50/60 rounded-b-2xl">
                     {u.is_owner ? (
-                      <p className="text-sm text-gray-600 leading-relaxed">هذا صاحب الموقع. صلاحياته ثابتة ومحدش يقدر يغيّرها أو يمسحها.</p>
+                      <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                        <p className="text-sm font-bold text-amber-950">مالك مشارك في المنصة. لا يمكن تغيير صلاحياته العادية أو إزالته إلا بعملية ملكية محمية.</p>
+                        {iAmOwner && u.id !== access.userId && (
+                          <button type="button" onClick={() => {
+                            if (window.confirm('إزالة صفة المالك المشارك من هذا الحساب؟ يجب أن يبقى مالك واحد على الأقل.')) {
+                              run('set_platform_owner', { p_user: u.id, p_on: false, p_keep_platform_admin: false }, 'تمت إزالة صفة المالك المشارك ✓');
+                            }
+                          }} className="rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-bold text-red-700">إزالة صفة المالك المشارك</button>
+                        )}
+                        {iAmOwner && u.id === access.userId && (
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" onClick={() => {
+                              if (window.confirm('التنازل عن الملكية مع الاحتفاظ بدور مدير الجامعة المفوض؟')) {
+                                run('set_platform_owner', { p_user: u.id, p_on: false, p_keep_platform_admin: true }, 'تم التنازل عن الملكية مع الاحتفاظ بالإدارة العامة ✓');
+                              }
+                            }} className="rounded-xl border border-amber-300 bg-white px-4 py-2 text-sm font-bold text-amber-900">التنازل مع الاحتفاظ بالإدارة العامة</button>
+                            <button type="button" onClick={() => {
+                              if (window.confirm('التنازل الكامل عن الملكية؟ ستفقد صلاحيات المالك، ويجب أن يكون هناك مالك آخر.')) {
+                                run('set_platform_owner', { p_user: u.id, p_on: false, p_keep_platform_admin: false }, 'تم التنازل الكامل عن الملكية ✓');
+                              }
+                            }} className="rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-bold text-red-700">التنازل الكامل عن الملكية</button>
+                          </div>
+                        )}
+                      </div>
                     ) : locked ? (
                       <p className="text-sm text-gray-600">{u.id === access.userId ? 'مينفعش تغيّر صلاحياتك بنفسك.' : 'مدير عام: صاحب الموقع فقط هو اللي يغيّر صلاحياته.'}</p>
                     ) : (
@@ -222,8 +329,9 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                             <div className="flex flex-wrap gap-2 mb-3">
                               {u.roles.map(r => (
                                 <span key={r.org_id} className="inline-flex items-center gap-2 bg-white border rounded-full pl-1 pr-3 py-1 text-sm">
-                                  {ROLE_AR[r.role]} • {r.org}
-                                  {hasPermissionAtScope(access,r.org_id,'members.revoke_role') && <button type="button" onClick={() => run('remove_user_role', { p_user: u.id, p_org: r.org_id }, 'تم إلغاء الدور ✓')} className="w-6 h-6 rounded-full hover:bg-red-50 text-red-600 font-bold" aria-label="إلغاء">×</button>}
+                                  {r.role === 'admin' ? (r.kind === 'faculty' ? 'مدير الكلية' : 'رئيس القسم') : (ROLE_AR[r.role] || r.role)} • {r.org}
+                                  {r.role !== 'admin' && hasPermissionAtScope(access,r.org_id,'members.revoke_role') && <button type="button" onClick={() => run('remove_user_role', { p_user: u.id, p_org: r.org_id }, 'تم إلغاء الدور ✓')} className="w-6 h-6 rounded-full hover:bg-red-50 text-red-600 font-bold" aria-label="إلغاء">×</button>}
+                                  {r.role === 'admin' && <span className="text-[10px] text-gray-400">يتغير بنقل التكليف</span>}
                                 </span>
                               ))}
                               {u.is_super && iAmOwner && (
@@ -237,12 +345,14 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                             <select aria-label="الدور" value={role} onChange={e => setRole(e.target.value)} className="p-3 border rounded-xl bg-white flex-1">
                               {roleOptions.map(([k, n, h]) => <option key={k} value={k}>{n}</option>)}
                             </select>
-                            {['uploader', 'moderator', 'admin'].includes(role) && (
-                              <select aria-label="النطاق" value={scope} onChange={e => setScope(e.target.value)} className="p-3 border rounded-xl bg-white flex-1">
-                                {assignScopes.map(o => <option key={o.id} value={o.id}>{o.kind === 'faculty' ? 'كل أقسام: ' : '— '.repeat(Math.max(0, o.path.split('/').length - 3)) + 'قسم: '}{o.name_ar}</option>)}
+                            {['uploader','moderator','supervisor','admin'].includes(role) && (
+                              <select aria-label="النطاق الإداري" value={scope} onChange={e => setScope(e.target.value)} className="p-3 border rounded-xl bg-white flex-1">
+                                {scopeOptions.map(o => <option key={o.id} value={o.id}>
+                                  {role === 'admin' ? (o.kind === 'faculty' ? 'مدير الكلية: ' : 'رئيس القسم: ') : (o.kind === 'faculty' ? 'الكلية: ' : 'القسم: ')}{'— '.repeat(Math.max(0,o.path.split('/').length-3))}{o.name_ar}
+                                </option>)}
                               </select>
                             )}
-                            <button type="button" disabled={role !== 'member' && role !== 'super' && (!scope || !hasPermissionAtScope(access,Number(scope),'members.assign_role'))} onClick={() => saveRole(u)} className="bg-[#1B4D3E] text-white px-6 py-3 rounded-xl font-bold hover:bg-[#153d31] disabled:opacity-40">حفظ الدور</button>
+                            <button type="button" disabled={!roleOptions.some(([k]) => k===role) || (['uploader','moderator','supervisor','admin'].includes(role) && (!scope || !scopeOptions.some(o => String(o.id)===scope) || !hasPermissionAtScope(access,Number(scope),'members.assign_role')))} onClick={() => saveRole(u)} className="bg-[#1B4D3E] text-white px-6 py-3 rounded-xl font-bold hover:bg-[#153d31] disabled:opacity-40">حفظ الدور</button>
                           </div>
                           <p className="mt-2 rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs leading-6 text-emerald-900">
                             {roleOptions.find(([key]) => key === role)?.[2] || 'اختر الدور المناسب للشخص.'}
@@ -278,10 +388,10 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                             <select aria-label="دور المحتوى" value={contentRole} onChange={e => setContentRole(e.target.value)} className="p-3 border rounded-xl bg-white">
                               <option value="editor">محرر — ينشئ ويعدل المسودات</option>
                               <option value="publisher">مسؤول نشر — يراجع وينشر</option>
-                              {isSuper && <option value="manager">مدير القسم — يدير محتوى القسم</option>}
+                              {isSuper && <option value="manager">مدير محتوى — يدير الأخبار والموارد والقاموس</option>}
                             </select>
                             <select aria-label="نطاق المحتوى" value={contentScope} onChange={e => setContentScope(e.target.value)} className="p-3 border rounded-xl bg-white md:col-span-1">
-                              {sectionScopes.map(o => <option key={o.id} value={o.id}>{o.kind === 'university' ? 'كل الجامعة: ' : o.kind === 'faculty' ? 'الكلية: ' : 'القسم: '}{o.name_ar}</option>)}
+                              {contentScopes.map(o => <option key={o.id} value={o.id}>{o.kind === 'university' ? 'كل الجامعة: ' : o.kind === 'faculty' ? 'الكلية: ' : 'القسم: '}{o.name_ar}</option>)}
                             </select>
                             <button type="button" disabled={!contentScope} onClick={() => run('set_section_role', { p_user: u.id, p_org: Number(contentScope), p_section: contentSection, p_role: contentRole }, 'تم تعيين مسؤول المحتوى ✓')}
                               className="bg-indigo-700 text-white px-4 py-3 rounded-xl font-bold disabled:opacity-40">تعيين المسؤولية</button>
