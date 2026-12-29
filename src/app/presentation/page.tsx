@@ -44,6 +44,7 @@ const services: Service[] = [
   {group:'التكامل والنشر العلمي',title:'بيانات صفحات المواد',description:'صفحات مفهرسة ببيانات وصفية وعناوين وصفية للمواد المنشورة، مع عدم فهرسة المواد غير المعتمدة.',who:'محركات البحث والباحثون',icon:FileCheck2,status:'متاح'},
   {group:'الاستمرارية والأمان',title:'التحقق من الحساب',description:'إنشاء الحساب وتسجيل الدخول واستعادة كلمة المرور ورسائل تأكيد البريد مع اختبار تحقق أمني.',who:'كل مستخدم مسجل',icon:LockKeyhole,status:'متاح'},
   {group:'الاستمرارية والأمان',title:'سياسات صلاحيات قاعدة البيانات',description:'تطبيق التحقق على مستوى قاعدة البيانات والنطاق؛ إخفاء الأزرار في الواجهة وحده ليس أساس الحماية.',who:'كل الحسابات',icon:ShieldCheck,status:'متاح'},
+  {group:'الاستمرارية والأمان',title:'سياسات الاستخدام والخصوصية والتواصل',description:'صفحات توضح سياسة الاستخدام والخصوصية وقنوات التواصل مع إدارة المستودع.',who:'جميع الزوار',icon:Mail,status:'متاح'},
   {group:'الاستمرارية والأمان',title:'تجربة الهاتف والعمل عند انقطاع الاتصال',description:'تصميم متجاوب، وصفحة Offline وقواعد تخزين مؤقت محدودة للقشرة والصفحات العامة؛ لا تحفظ لوحة الإدارة أو الطلبات الحساسة دون اتصال.',who:'زوار الهاتف',icon:Home,status:'متاح بحدود'},
 ];
 
@@ -268,7 +269,7 @@ export default function PresentationPage() {
               ].map(([label,value])=><div key={label} className="flex items-center justify-between gap-3 border-b border-slate-100 pb-2 text-sm"><span className="text-slate-600">{label}</span><b className="text-[#174633]">{value}</b></div>)}
             </div>
             <p className="mt-4 text-xs leading-6 text-slate-500">هذه حصص استخدام شهرية وليست عدد مستخدمين متزامنين. وظائف Vercel تتوسع تلقائيًا حسب الطلب، لكن إجمالي الحركة والوظائف وقاعدة البيانات يظلون محكومين بحصص الخطة.</p>
-            <div className="mt-4 rounded-xl bg-amber-50 p-4"><p className="text-sm font-bold text-amber-900">خطة Supabase تحتاج مراجعة الفوترة</p><p className="mt-1 text-xs leading-6 text-amber-900/80">حجم قاعدة البيانات المقاس 17.84 MB. لم تُرجع واجهة المشروع المتصلة نوع اشتراك Supabase الحالي؛ لذلك لن ننسب للمشروع حصة Free أو Pro دون مراجعة Billing. كمرجع فقط: الخطة المجانية المنشورة تتضمن 500 MB لقاعدة البيانات و1 GB لتخزين الملفات.</p></div>
+            <div className="mt-4 rounded-xl bg-amber-50 p-4"><p className="text-sm font-bold text-amber-900">خطة Supabase تحتاج مراجعة الفوترة</p><p className="mt-1 text-xs leading-6 text-amber-900/80">حجم قاعدة البيانات المقاس 17.84 MB. لم تُرجع واجهة المشروع المتصلة نوع اشتراك Supabase الحالي؛ لذلك لا ننسب للمشروع حصة Free أو Pro دون مراجعة Billing. كمرجع فقط: الخطة المجانية المنشورة تتضمن 50,000 مستخدم نشط شهريًا (MAU)، و500 MB لقاعدة البيانات، و1 GB لتخزين الملفات، و5 GB لنقل البيانات (مع 5 GB مخزنة مؤقتًا). هذه أرقام حسابية شهرية/خطة وليست عدد جلسات متزامنة ولا رصيد المشروع المؤكد.</p></div>
           </div>
         </div>
 
