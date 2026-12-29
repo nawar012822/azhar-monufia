@@ -35,8 +35,8 @@ function ScopeSelect({ orgs, value, onChange }: { orgs: Org[]; value: string; on
 function PermissionSwitch({ checked, disabled, onChange }: { checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
   return (
     <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}
-      className={\`relative h-7 w-12 shrink-0 rounded-full transition \${checked ? 'bg-emerald-600' : 'bg-gray-300'} \${disabled ? 'cursor-not-allowed opacity-40' : ''}\`}>
-      <span className={\`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all \${checked ? 'right-0.5' : 'right-[22px]'}\`} />
+      className={`relative h-7 w-12 shrink-0 rounded-full transition ${checked ? 'bg-emerald-600' : 'bg-gray-300'} ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}>
+      <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${checked ? 'right-0.5' : 'right-[22px]'}`} />
     </button>
   );
 }
@@ -73,7 +73,7 @@ export function UserPermissionsPanel({ userId, orgs }: { userId: string; orgs: O
     if (!scope) return;
     const key = row.permission_key;
     if (row.owner_only) return;
-    if (row.dangerous && enabled && !window.confirm(\`تفعيل صلاحية «\${row.label_ar}» لهذا المستخدم داخل هذا النطاق؟\`)) return;
+    if (row.dangerous && enabled && !window.confirm(`تفعيل صلاحية «${row.label_ar}» لهذا المستخدم داخل هذا النطاق؟`)) return;
     setBusy(key);
     const { error } = await supabase.rpc('set_user_permission', {
       p_user: userId, p_org: Number(scope), p_permission: key, p_enabled: enabled
@@ -141,9 +141,9 @@ export function UserPermissionsPanel({ userId, orgs }: { userId: string; orgs: O
                       </div>
                       <p className="mt-1 text-xs leading-5 text-gray-500">{row.description_ar}</p>
                       <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
-                        <span className={\`rounded px-2 py-1 \${row.role_default ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-600'}\`}>افتراضي الدور: {row.role_default ? 'مسموحة' : 'غير ممنوحة'}</span>
-                        <span className={\`rounded px-2 py-1 \${row.override_enabled === null ? 'bg-gray-100 text-gray-600' : 'bg-indigo-50 text-indigo-700'}\`}>التخصيص: {row.override_enabled === null ? 'لا يوجد' : row.override_enabled ? 'سماح' : 'منع'}</span>
-                        <span className={\`rounded px-2 py-1 \${row.effective_enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}\`}>الفعلي: {row.effective_enabled ? 'مفعّلة' : 'متوقفة'}</span>
+                        <span className={`rounded px-2 py-1 ${row.role_default ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-600'}`}>افتراضي الدور: {row.role_default ? 'مسموحة' : 'غير ممنوحة'}</span>
+                        <span className={`rounded px-2 py-1 ${row.override_enabled === null ? 'bg-gray-100 text-gray-600' : 'bg-indigo-50 text-indigo-700'}`}>التخصيص: {row.override_enabled === null ? 'لا يوجد' : row.override_enabled ? 'سماح' : 'منع'}</span>
+                        <span className={`rounded px-2 py-1 ${row.effective_enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>الفعلي: {row.effective_enabled ? 'مفعّلة' : 'متوقفة'}</span>
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-col items-center gap-2">
@@ -186,7 +186,7 @@ export function RoleDefaultsPanel() {
 
   const update = async (row: RolePermissionRow, enabled: boolean) => {
     if (row.owner_only) return;
-    if (row.dangerous && enabled && !window.confirm(\`أنت تغيّر القالب الافتراضي لكل من يحمل دور «\${ROLE_LABEL[role]}». تفعيل «\${row.label_ar}»؟\`)) return;
+    if (row.dangerous && enabled && !window.confirm(`أنت تغيّر القالب الافتراضي لكل من يحمل دور «${ROLE_LABEL[role]}». تفعيل «${row.label_ar}»؟`)) return;
     setBusy(row.permission_key);
     const { error } = await supabase.rpc('set_role_permission_default', {
       p_role: role, p_permission: row.permission_key, p_enabled: enabled
