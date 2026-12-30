@@ -59,7 +59,7 @@ export default function ProfilePage() {
         <div className="bg-[#1B4D3E] text-white p-8 rounded-2xl shadow-sm flex justify-between items-center">
           <div>
             <h1 className="text-3xl font-bold font-serif mb-2">حسابي</h1>
-            <p className="text-gray-300">{access?.isSuper ? 'المدير العام' : access && access.best >= 3 ? 'مدير' : access && access.best === 2 ? 'مراجع' : access && access.best === 1 ? 'رافع مواد' : 'عضو مسجل (عرض وتحميل)'}</p>
+            <p className="text-gray-300">{access?.isOwner ? 'مالك المنصة' : access?.isSuper ? 'مدير الجامعة المفوض' : access?.best === 4 ? 'مدير كلية / رئيس قسم' : access?.best === 3 ? 'مشرف قسم' : access?.best === 2 ? 'مراجع' : access?.best === 1 ? 'رافع مواد' : 'عضو مسجل (عرض وتحميل)'}</p>
           </div>
           <button onClick={handleLogout} className="bg-red-500/20 text-red-100 hover:bg-red-500/40 px-5 py-2 rounded-xl transition flex items-center gap-2"><LogOut className="w-4 h-4"/> خروج</button>
         </div>
