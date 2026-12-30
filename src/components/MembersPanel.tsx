@@ -22,7 +22,7 @@ const SECTION_LABEL: Record<string, string> = {
 const SECTION_ROLE_LABEL: Record<string, string> = {
   editor: 'محرر',
   publisher: 'مسؤول نشر',
-  manager: 'مدير القسم',
+  manager: 'مدير محتوى',
 };
 
 const ROLE_OPTIONS: [string, string, string][] = [
@@ -93,9 +93,9 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
     });
   };
   const scopeOptionsForRole = (key: string) => assignScopes.filter(o => {
+    if (key === 'supervisor') return o.kind === 'department' && (isSuper || isLocalHead(Number(o.id)));
+    if (key === 'admin') return o.kind !== 'university' && (isSuper || (!!o.parent_id && isLocalHead(Number(o.parent_id))));
     if (isSuper) return o.kind !== 'university';
-    if (key === 'admin') return o.kind !== 'university' && !!o.parent_id && isLocalHead(Number(o.parent_id));
-    if (key === 'supervisor') return o.kind === 'department' && isLocalHead(Number(o.id));
     if (key === 'moderator' || key === 'uploader') return isLocalHead(Number(o.id)) || isLocalSupervisor(Number(o.id));
     return false;
   });
@@ -377,7 +377,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                         {contentScopes.length > 0 && <div className="space-y-3 border-t pt-4">
                           <div>
                             <h4 className="font-bold text-gray-800">مسؤوليات أقسام المحتوى</h4>
-                            <p className="text-xs text-gray-500 mt-1">صلاحيات مستقلة عن رفع الأبحاث ومراجعتها. مدير القسم يُعيّنه المدير العام فقط.</p>
+                            <p className="text-xs text-gray-500 mt-1">صلاحيات تحريرية مستقلة عن الإدارة الأكاديمية. مدير المحتوى يُعيّنه مالك المنصة فقط.</p>
                           </div>
                           {u.section_roles.length > 0 ? (
                             <div className="flex flex-wrap gap-2">
