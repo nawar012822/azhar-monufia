@@ -50,7 +50,11 @@ export default function DashboardPage() {
       .eq('user_id', a.userId);
     const assigned = assignedContentRoles || [];
     setContentRoles(assigned);
-    if (!a.canReview && a.best < 3 && !a.isSuper && assigned.length > 0) setTab('content');
+    if (a.canReview) setTab('review');
+    else if (a.canViewAllItems) setTab('materials');
+    else if (assigned.length > 0) setTab('content');
+    else if (a.canManageMembers || a.canAssignRoles) setTab('members');
+    else if (a.canViewStats) setTab('stats');
     if (Object.keys(a.permissionScopes).length > 0 || assigned.length > 0) {
       const { data: o } = await supabase.from('orgs').select('id,parent_id,kind,name_ar,name_en,path,sort,archived_at').or(`path.eq.${ROOT_PATH},path.like.${ROOT_PATH}/%`);
       setOrgs(treeSort(o || []));
