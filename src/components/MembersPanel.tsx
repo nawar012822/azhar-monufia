@@ -84,7 +84,8 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
   const isLocalHead = (orgId: number) => access.memberships.some(m => m.org_id === orgId && m.role === 'admin');
   const isLocalSupervisor = (orgId: number) => access.memberships.some(m => m.org_id === orgId && m.role === 'supervisor');
   const canRevokeAcademicRole = (roleKey: string, orgId: number) => {
-    if (isSuper) return roleKey !== 'admin';
+    if (roleKey === 'admin') return iAmOwner;
+    if (isSuper) return true;
     if (roleKey === 'supervisor') return isLocalHead(orgId);
     if (roleKey === 'moderator' || roleKey === 'uploader') return isLocalHead(orgId) || isLocalSupervisor(orgId);
     return false;
@@ -353,7 +354,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                                 <span key={r.org_id} className="inline-flex items-center gap-2 bg-white border rounded-full pl-1 pr-3 py-1 text-sm">
                                   {r.role === 'admin' ? (r.kind === 'faculty' ? 'مدير الكلية' : 'رئيس القسم') : (ROLE_AR[r.role] || r.role)} • {r.org}
                                   {canRevokeAcademicRole(r.role,Number(r.org_id)) && <button type="button" onClick={() => run('remove_user_role', { p_user: u.id, p_org: r.org_id }, 'تم إلغاء الدور ✓')} className="w-6 h-6 rounded-full hover:bg-red-50 text-red-600 font-bold" aria-label="إلغاء">×</button>}
-                                  {r.role === 'admin' && <span className="text-[10px] text-gray-400">يتغير بنقل التكليف</span>}
+                                  {r.role === 'admin' && <span className="text-[10px] text-gray-500">{iAmOwner ? 'يمكن ترك المنصب شاغرًا' : 'إلغاء التكليف متاح لمالك المنصة'}</span>}
                                 </span>
                               ))}
                               {u.is_super && iAmOwner && (
