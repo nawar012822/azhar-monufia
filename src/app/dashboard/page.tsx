@@ -50,7 +50,11 @@ export default function DashboardPage() {
       .eq('user_id', a.userId);
     const assigned = assignedContentRoles || [];
     setContentRoles(assigned);
-    if (!a.canReview && a.best < 3 && !a.isSuper && assigned.length > 0) setTab('content');
+    if (a.canReview) setTab('review');
+    else if (a.canViewAllItems) setTab('materials');
+    else if (assigned.length > 0) setTab('content');
+    else if (a.canManageMembers || a.canAssignRoles) setTab('members');
+    else if (a.canViewStats) setTab('stats');
     if (Object.keys(a.permissionScopes).length > 0 || assigned.length > 0) {
       const { data: o } = await supabase.from('orgs').select('id,parent_id,kind,name_ar,name_en,path,sort,archived_at').or(`path.eq.${ROOT_PATH},path.like.${ROOT_PATH}/%`);
       setOrgs(treeSort(o || []));
@@ -153,7 +157,7 @@ export default function DashboardPage() {
   if (access.canViewStats) tabs.push(['stats', 'الإحصائيات']);
   if (access.canViewAllItems) tabs.push(['quality', 'جودة البيانات']);
   if (access.isOwner) tabs.push(['control', 'مركز تحكم المالك']);
-  const label = access.isOwner ? 'صاحب الموقع' : access.isSuper ? 'مدير عام' : access.best >= 3 ? 'مدير' : access.canReview ? 'مراجع' : 'مسؤول محتوى';
+  const label = access.isOwner ? 'مالك المنصة' : access.isSuper ? 'مدير الجامعة المفوض' : access.best >= 4 ? 'مدير الكلية / رئيس القسم' : access.best >= 3 ? 'مشرف قسم' : access.best >= 2 && access.canReview ? 'مراجع' : access.canUpload ? 'رافع مواد' : access.canManageEditorialContent ? 'مسؤول محتوى' : 'عضو';
 
   return (
     <main className="flex-1 bg-[#F8F6F0] pb-20" dir="rtl">

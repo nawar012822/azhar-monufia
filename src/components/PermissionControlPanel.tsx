@@ -26,13 +26,14 @@ const ACTIVE_PERMISSIONS = new Set([
 ]);
 
 const ROLE_LABEL: Record<string, string> = {
-  uploader: 'رافع مواد', moderator: 'مراجع', admin: 'مدير كلية أو قسم',
+  uploader: 'رافع مواد', moderator: 'مراجع', supervisor: 'مشرف قسم', admin: 'مدير الكلية / رئيس القسم',
   content_editor: 'محرر محتوى', content_publisher: 'مسؤول نشر محتوى', content_manager: 'مدير محتوى',
 };
 
 const ROLE_DESCRIPTION: Record<string, string> = {
   uploader: 'يرفع المواد العلمية ويعدّل إيداعاته فقط، ولا يراجع مواد الآخرين.',
   moderator: 'يراجع المواد في نطاقه ويعتمدها أو يرفضها، دون رفع المواد أو تعديل بياناتها.',
+  supervisor: 'يدير المراجعين ورافعي المواد داخل قسمه، ولا يعيّن رئيسًا أو مشرفًا آخر ولا يغير صلاحيات الإدارة الأعلى.',
   admin: 'يدير نطاق الكلية أو القسم المعيّن له: المواد والأعضاء والتصنيفات والإحصائيات.',
   content_editor: 'ينشئ ويعدّل مسودات الأخبار والموارد والقاموس، دون صلاحية النشر النهائي.',
   content_publisher: 'يراجع المحتوى التحريري وينشره في الأخبار والموارد والقاموس.',
