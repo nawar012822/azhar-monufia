@@ -8,22 +8,12 @@ type Org = { id: number; parent_id: number | null; kind: string; name_ar: string
 type PermissionRow = {
   permission_key: string; category_key: string; category_ar: string; label_ar: string;
   description_ar: string; dangerous: boolean; owner_only: boolean; role_default: boolean;
-  override_enabled: boolean | null; effective_enabled: boolean; override_source_org: number | null;
+  override_enabled: boolean | null; effective_enabled: boolean; override_source_org: number | null; is_active: boolean;
 };
 type RolePermissionRow = {
   permission_key: string; category_key: string; category_ar: string; label_ar: string;
-  description_ar: string; dangerous: boolean; owner_only: boolean; enabled: boolean;
+  description_ar: string; dangerous: boolean; owner_only: boolean; enabled: boolean; is_active: boolean;
 };
-
-const ACTIVE_PERMISSIONS = new Set([
-  'orgs.view','orgs.create','orgs.update','orgs.archive','orgs.restore','orgs.delete',
-  'collections.manage','analytics.view',
-  'items.view_all','items.create','items.update_own','items.review','items.approve','items.reject','items.update','items.delete',
-  'members.view','members.assign_role','members.revoke_role','members.manage_permissions',
-  'content.news.view','content.news.create','content.news.update','content.news.review','content.news.publish','content.news.archive','content.news.delete',
-  'content.resources.view','content.resources.create','content.resources.update','content.resources.review','content.resources.publish','content.resources.archive','content.resources.delete',
-  'content.dictionary.view','content.dictionary.create','content.dictionary.update','content.dictionary.review','content.dictionary.publish','content.dictionary.archive','content.dictionary.delete'
-]);
 
 const ROLE_LABEL: Record<string, string> = {
   uploader: 'رافع مواد', moderator: 'مراجع', supervisor: 'مشرف قسم', admin: 'مدير الكلية / رئيس القسم',
@@ -92,7 +82,7 @@ export function UserPermissionsPanel({ userId, orgs }: { userId: string; orgs: O
   const update = async (row: PermissionRow, enabled: boolean) => {
     if (!scope) return;
     const key = row.permission_key;
-    if (row.owner_only || !ACTIVE_PERMISSIONS.has(row.permission_key)) return;
+    if (row.owner_only || !row.is_active) return;
     if (row.dangerous && enabled && !window.confirm(`تفعيل صلاحية «${row.label_ar}» لهذا المستخدم داخل هذا النطاق؟`)) return;
     setBusy(key);
     const { error } = await supabase.rpc('set_user_permission', {
@@ -122,7 +112,8 @@ export function UserPermissionsPanel({ userId, orgs }: { userId: string; orgs: O
     setBusy(null);
   };
 
-  const availableRows = rows.filter(r => ACTIVE_PERMISSIONS.has(r.permission_key));
+  const availableRows = rows.filter(r => r.is_active);
+  const inactiveRows = rows.filter(r => !r.is_active);
   const filtered = availableRows.filter(r => !query || (r.label_ar + ' ' + r.description_ar + ' ' + r.permission_key).toLowerCase().includes(query.toLowerCase()));
   const categories = [...new Set(filtered.map(r => r.category_ar))];
   const enabledCount = availableRows.filter(r => r.effective_enabled).length;
@@ -142,7 +133,24 @@ export function UserPermissionsPanel({ userId, orgs }: { userId: string; orgs: O
           <div className="rounded-xl bg-emerald-50 p-3"><b className="block text-xl text-emerald-700">{enabledCount}</b><span className="text-[11px] text-gray-500">مفعّلة فعليًا</span></div>
           <div className="rounded-xl bg-indigo-50 p-3"><b className="block text-xl text-indigo-700">{overrideCount}</b><span className="text-[11px] text-gray-500">استثناءات شخصية</span></div>
         </div>
-        {rows.length > availableRows.length && <p className="text-xs leading-6 text-gray-500">أُخفيت {rows.length - availableRows.length} صلاحية غير موصولة بعملية فعلية؛ لذلك لن تظهر كخيارات قابلة للتفعيل.</p>}
+        {inactiveRows.length > 0 && (
+          <details className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+            <summary className="cursor-pointer text-sm font-bold text-gray-700">صلاحيات محفوظة غير مفعّلة برمجيًا ({inactiveRows.length})</summary>
+            <p className="mt-2 text-xs leading-5 text-gray-500">هذه البنود موجودة في كتالوج الصلاحيات القديم ومحفوظة. تظهر هنا للشفافية، لكنها غير مفعّلة في النظام ولا يمكن منحها حتى تُربط بعملية فعلية.</p>
+            <div className="mt-3 space-y-2">
+              {inactiveRows.map(row => (
+                <div key={row.permission_key} className="rounded-lg border border-gray-200 bg-white p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <b className="text-sm text-gray-700">{row.label_ar}</b>
+                    <span className="rounded-full bg-gray-100 px-2 py-1 text-[10px] font-bold text-gray-500">غير مفعّلة برمجيًا</span>
+                  </div>
+                  <p className="mt-1 text-xs text-gray-500">{row.description_ar}</p>
+                  <code dir="ltr" className="mt-1 block text-[10px] text-gray-400">{row.permission_key}</code>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
         <div className="relative">
           <Search className="absolute right-3 top-3 h-4 w-4 text-gray-400" />
           <input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث عن صلاحية..." className="w-full rounded-xl border py-2.5 pr-9 pl-3 text-sm" />
@@ -158,8 +166,8 @@ export function UserPermissionsPanel({ userId, orgs }: { userId: string; orgs: O
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-bold text-gray-900">{row.label_ar}</span>
-                        <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${ACTIVE_PERMISSIONS.has(row.permission_key) ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
-                          {ACTIVE_PERMISSIONS.has(row.permission_key) ? 'مربوطة بالعمليات' : 'قيد الربط'}
+                        <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${row.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
+                          {row.is_active ? 'مربوطة بالعمليات' : 'قيد الربط'}
                         </span>
                         {row.dangerous && <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">حساسة</span>}
                         {row.owner_only && <span className="rounded bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-600">للمالك فقط</span>}
@@ -172,7 +180,7 @@ export function UserPermissionsPanel({ userId, orgs }: { userId: string; orgs: O
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-col items-center gap-2">
-                      <PermissionSwitch checked={row.effective_enabled} disabled={row.owner_only || !ACTIVE_PERMISSIONS.has(row.permission_key) || busy === row.permission_key} onChange={v => update(row, v)} />
+                      <PermissionSwitch checked={row.effective_enabled} disabled={row.owner_only || !row.is_active || busy === row.permission_key} onChange={v => update(row, v)} />
                       {row.override_enabled !== null && (
                         <button type="button" disabled={busy === row.permission_key} onClick={() => clear(row)} title="الرجوع إلى الافتراضي" className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 disabled:opacity-40">
                           <RotateCcw className="h-3 w-3" /> افتراضي
@@ -210,7 +218,7 @@ export function RoleDefaultsPanel() {
   useEffect(() => { load(); }, [role]);
 
   const update = async (row: RolePermissionRow, enabled: boolean) => {
-    if (row.owner_only || !ACTIVE_PERMISSIONS.has(row.permission_key)) return;
+    if (row.owner_only || !row.is_active) return;
     if (row.dangerous && enabled && !window.confirm(`أنت تغيّر القالب الافتراضي لكل من يحمل دور «${ROLE_LABEL[role]}». تفعيل «${row.label_ar}»؟`)) return;
     setBusy(row.permission_key);
     const { error } = await supabase.rpc('set_role_permission_default', {
@@ -224,7 +232,8 @@ export function RoleDefaultsPanel() {
     setBusy(null);
   };
 
-  const availableRows = rows.filter(r => ACTIVE_PERMISSIONS.has(r.permission_key));
+  const availableRows = rows.filter(r => r.is_active);
+  const inactiveRows = rows.filter(r => !r.is_active);
   const filtered = availableRows.filter(r => !query || (r.label_ar + ' ' + r.description_ar + ' ' + r.permission_key).toLowerCase().includes(query.toLowerCase()));
   const categories = [...new Set(filtered.map(r => r.category_ar))];
   const enabledCount = availableRows.filter(r => r.enabled).length;
@@ -251,7 +260,24 @@ export function RoleDefaultsPanel() {
           <div className="rounded-xl bg-gray-50 p-3"><b className="block text-xl">{availableRows.length}</b><span className="text-[11px] text-gray-500">صلاحيات عملية متاحة</span></div>
           <div className="rounded-xl bg-emerald-50 p-3"><b className="block text-xl text-emerald-700">{enabledCount}</b><span className="text-[11px] text-gray-500">يمنحها هذا الدور افتراضيًا</span></div>
         </div>
-        {rows.length > availableRows.length && <p className="text-xs leading-6 text-gray-500">أُخفيت {rows.length - availableRows.length} صلاحية غير موصولة بعملية فعلية؛ لا تظهر هنا حتى لا تختلط بالخيارات الجاهزة.</p>}
+        {inactiveRows.length > 0 && (
+          <details className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+            <summary className="cursor-pointer text-sm font-bold text-gray-700">صلاحيات محفوظة غير مفعّلة برمجيًا ({inactiveRows.length})</summary>
+            <p className="mt-2 text-xs leading-5 text-gray-500">هذه البنود موجودة في كتالوج الصلاحيات القديم ومحفوظة. تظهر هنا للشفافية، لكنها غير مفعّلة في النظام ولا يمكن منحها حتى تُربط بعملية فعلية.</p>
+            <div className="mt-3 space-y-2">
+              {inactiveRows.map(row => (
+                <div key={row.permission_key} className="rounded-lg border border-gray-200 bg-white p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <b className="text-sm text-gray-700">{row.label_ar}</b>
+                    <span className="rounded-full bg-gray-100 px-2 py-1 text-[10px] font-bold text-gray-500">غير مفعّلة برمجيًا</span>
+                  </div>
+                  <p className="mt-1 text-xs text-gray-500">{row.description_ar}</p>
+                  <code dir="ltr" className="mt-1 block text-[10px] text-gray-400">{row.permission_key}</code>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
         <div className="relative">
           <Search className="absolute right-3 top-3 h-4 w-4 text-gray-400" />
           <input value={query} onChange={e => setQuery(e.target.value)} placeholder="ابحث في الصلاحيات..." className="w-full rounded-xl border py-2.5 pr-9 pl-3 text-sm" />
@@ -271,7 +297,7 @@ export function RoleDefaultsPanel() {
                         {row.enabled ? 'هذا الدور يمنح الصلاحية تلقائيًا، ما لم يوجد تخصيص شخصي.' : 'هذا الدور لا يمنحها تلقائيًا؛ ويمكن منحها لفرد بعينه عند الحاجة.'}
                       </p>
                     </div>
-                    <PermissionSwitch checked={row.enabled} disabled={row.owner_only || !ACTIVE_PERMISSIONS.has(row.permission_key) || busy === row.permission_key} onChange={v => update(row, v)} />
+                    <PermissionSwitch checked={row.enabled} disabled={row.owner_only || !row.is_active || busy === row.permission_key} onChange={v => update(row, v)} />
                   </div>
                 ))}
               </div>
