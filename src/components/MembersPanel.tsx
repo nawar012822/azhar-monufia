@@ -195,9 +195,12 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
   };
 
   const saveRole = async (u: U) => {
-    if (role === 'owner') return iAmOwner
-      ? run('set_platform_owner', { p_user: u.id, p_on: true, p_keep_platform_admin: false }, 'تمت إضافة مالك مشارك ✓')
-      : setMsg({ ok: false, t: 'إضافة مالك مشارك متاحة للمالك الحالي فقط.' });
+    if (role === 'owner') {
+      if (!iAmOwner) return setMsg({ ok: false, t: 'إضافة مالك مشارك متاحة للمالك الحالي فقط.' });
+      if (u.is_owner) return setMsg({ ok: false, t: 'هذا الحساب مالك بالفعل.' });
+      if (!window.confirm('ستمنح هذا الحساب ملكية كاملة للمنصة، بما فيها التحكم في الملاك الآخرين والصلاحيات. هل تؤكد؟')) return;
+      return run('set_platform_owner', { p_user: u.id, p_on: true, p_keep_platform_admin: false }, 'تمت إضافة مالك مشارك ✓');
+    }
     if (role === 'super') return iAmOwner
       ? run('set_super_admin', { p_user: u.id, p_on: true }, 'تم تعيين مدير الجامعة المفوض ✓')
       : setMsg({ ok: false, t: 'تعيين مدير الجامعة المفوض للمالك فقط.' });
@@ -333,7 +336,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                         )}
                       </div>
                     ) : locked ? (
-                      <p className="text-sm text-gray-600">{u.id === access.userId ? 'مينفعش تغيّر صلاحياتك بنفسك.' : 'مدير عام: صاحب الموقع فقط هو اللي يغيّر صلاحياته.'}</p>
+                      <p className="text-sm text-gray-600">{u.id === access.userId ? 'مينفعش تغيّر صلاحياتك بنفسك.' : 'مدير الجامعة المفوض: المالك فقط يستطيع تعيينه أو إلغاء تكليفه.'}</p>
                     ) : (
                       <>
                         {(assignScopes.length > 0 || revokeScopes.length > 0 || isSuper) && <div>
@@ -348,7 +351,7 @@ export default function MembersPanel({ access, orgs }: { access: Access; orgs: a
                                 </span>
                               ))}
                               {u.is_super && iAmOwner && (
-                                <span className="inline-flex items-center gap-2 bg-white border rounded-full pl-1 pr-3 py-1 text-sm">مدير عام
+                                <span className="inline-flex items-center gap-2 bg-white border rounded-full pl-1 pr-3 py-1 text-sm">مدير الجامعة المفوض
                                   <button type="button" onClick={() => run('set_super_admin', { p_user: u.id, p_on: false }, 'تم إلغاء المدير العام ✓')} className="w-6 h-6 rounded-full hover:bg-red-50 text-red-600 font-bold" aria-label="إلغاء">×</button>
                                 </span>
                               )}
